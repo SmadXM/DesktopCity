@@ -10,6 +10,12 @@ public static class Program
     public static void Main(string[] args)
     {
         var app=new Application { ShutdownMode=ShutdownMode.OnMainWindowClose };
+        if(args.Length==2&&args[0]=="--editor-probe")
+        {
+            try{EditorPreview.Render(args[1]); Environment.ExitCode=0;}
+            catch(Exception e){Environment.ExitCode=1;try{File.WriteAllText(Path.Combine(args[1],"editor-probe-error.txt"),e.ToString());}catch{}}
+            app.Shutdown(Environment.ExitCode);return;
+        }
         if(args.Length==2&&args[0]=="--render-life")
         {
             try{LifePreview.Render(args[1]); Environment.ExitCode=0;}
@@ -45,7 +51,7 @@ public static class Program
             }
             app.Shutdown(Environment.ExitCode);return;
         }
-        if(args.Length>=2&&(args[0]=="--render"||args[0]=="--render-ui"))
+        if(args.Length>=2&&(args[0]=="--render"||args[0]=="--render-ui"||args[0]=="--render-editor"))
         {
             try
             {
@@ -53,7 +59,7 @@ public static class Program
                 var sim=new CitySimulation(world){Hour=18.5,RealTime=false,Paused=false,Speed=1};
                 for(int i=0;i<120;i++)sim.Step(1.0/30);
                 sim.Hour=18.5;
-                FrameworkElement view=args[0]=="--render-ui" ? (FrameworkElement)new MainWindow(preview:true).Content : new CityView(world,sim);
+                FrameworkElement view=args[0]!="--render" ? (FrameworkElement)new MainWindow(preview:true,previewEditor:args[0]=="--render-editor").Content : new CityView(world,sim);
                 double width=1600,height=900;
                 view.Measure(new Size(width,height));view.Arrange(new Rect(0,0,width,height));view.UpdateLayout();
                 var target=new RenderTargetBitmap((int)width,(int)height,96,96,PixelFormats.Pbgra32);
@@ -72,6 +78,7 @@ public static class Program
         app.Run(new MainWindow());
     }
 }
+
 
 
 

@@ -53,6 +53,27 @@ public sealed class CityWorld
         return true;
     }
 
+    public bool CanCycleVariant(int x, int y)
+    {
+        if (!InBounds(x, y)) return false;
+        int index = Index(x, y);
+        return !IsProtected(_baseTiles[index].Kind) && IsBuildable(_tiles[index].Kind);
+    }
+
+    public bool TryCycleVariant(int x, int y, int delta = 1)
+    {
+        if (!CanCycleVariant(x, y)) return false;
+        // Reduce first to avoid overflow for int.MinValue/int.MaxValue; normalize negative steps.
+        int step = delta % 8;
+        if (step == 0) return false;
+        int index = Index(x, y);
+        Tile old = _tiles[index];
+        int variant = (old.Variant + step + 8) % 8;
+        _tiles[index] = old with { Variant = variant };
+        Revision++;
+        return true;
+    }
+
     /// <summary>A detached row-major snapshot, so callers cannot mutate the live map.</summary>
     public Tile[] SnapshotTiles() => (Tile[])_tiles.Clone();
 

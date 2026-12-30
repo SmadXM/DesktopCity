@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Automation;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -27,6 +28,7 @@ public sealed class MainWindow : Window
     private readonly CityWorld _world;
     private readonly CitySimulation _sim;
     private readonly CityView _view;
+    private readonly CityEditHistory _history;
     private readonly DispatcherTimer _timer;
     private readonly Stopwatch _clock = new();
     private readonly Dictionary<TileKind, Button> _tools = new();
@@ -34,15 +36,16 @@ public sealed class MainWindow : Window
     private readonly Style _buttonStyle;
     private TextBlock _timeLabel = null!, _weatherLabel = null!, _populationLabel = null!,
         _trafficLabel = null!, _pedestriansLabel = null!, _selectionTitle = null!,
-        _selectionDetail = null!, _status = null!, _zoomLabel = null!;
+        _selectionDetail = null!, _status = null!, _zoomLabel = null!, _variantLabel = null!;
     private Button _pauseButton = null!, _localTimeButton = null!, _selectButton = null!,
-        _upgradeButton = null!, _saveButton = null!, _exportButton = null!;
+        _upgradeButton = null!, _saveButton = null!, _exportButton = null!,
+        _undoButton = null!, _redoButton = null!, _variantPrevious = null!, _variantNext = null!;
     private Slider _hourSlider = null!;
     private bool _syncing, _dirty, _started;
     private int _lastRevision;
     private double _hudElapsed;
 
-    public MainWindow(bool preview = false)
+    public MainWindow(bool preview = false, bool previewEditor = false)
     {
         _preview = preview;
         Title = "Desktop City · живой квартал";
@@ -64,6 +67,7 @@ public sealed class MainWindow : Window
         _world = new CityWorld(saved.Seed);
         if (saved.Tiles is { Length: > 0 })
             _world.TryRestoreTiles(saved.Tiles);
+        _history = new CityEditHistory(_world);
         _sim = new CitySimulation(_world)
         {
             Hour = double.IsFinite(saved.Hour) ? Math.Clamp(saved.Hour, 0, 23.999) : 18.5,
@@ -96,10 +100,22 @@ public sealed class MainWindow : Window
 
         _view.SelectionChanged += (_, _) =>
         {
-            ObserveRevision();
+            CaptureWorldEdit();
             RefreshSelection();
             _view.Refresh();
         };
+        if (preview && previewEditor)
+        {
+            // Deterministic illustrative edits on the synthetic preview seed only.
+            const int x = 4, y = 5;
+            if (_world.TryCycleVariant(x, y)) _history.Capture();
+            if (_world.TryUpgrade(x, y)) _history.Capture();
+            if (_history.CanUndo) _history.Undo(); // both history directions shown
+            _lastRevision = _world.Revision;
+            _sim.Step(0);
+            _view.SelectTile(x, y);
+            SetStatus("Предпросмотр редактора · изменение варианта участка");
+        }
         _timer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher)
         {
             Interval = TimeSpan.FromMilliseconds(33)
@@ -145,7 +161,7 @@ public sealed class MainWindow : Window
         brand.Children.Add(logo);
         var names = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         names.Children.Add(Label("Desktop City", 23, MainInk, FontWeights.SemiBold));
-        var sub = Label("ЖИВОЙ КВАРТАЛ    /    ПЕСОЧНИЦА 0.1", 10, Muted, FontWeights.SemiBold);
+        var sub = Label("ЖИВОЙ КВАРТАЛ    /    РЕДАКТОР КВАРТАЛА", 10, Muted, FontWeights.SemiBold);
         sub.Margin = new Thickness(0, 3, 0, 0);
         names.Children.Add(sub);
         brand.Children.Add(names);
@@ -160,6 +176,20 @@ public sealed class MainWindow : Window
         _weatherLabel.HorizontalAlignment = HorizontalAlignment.Right;
         timePanel.Children.Add(_weatherLabel);
         actions.Children.Add(timePanel);
+        _undoButton = ActionButton("↶", () => ChangeHistory(false), "Отменить последнее изменение участка · Ctrl + Z");
+        _undoButton.MinWidth = 34;
+        _undoButton.Padding = new Thickness(7, 6, 7, 6);
+        _undoButton.FontSize = 17;
+        _undoButton.Margin = new Thickness(0, 0, 4, 0);
+        AutomationProperties.SetName(_undoButton, "Отменить изменение");
+        actions.Children.Add(_undoButton);
+        _redoButton = ActionButton("↷", () => ChangeHistory(true), "Вернуть отменённое изменение · Ctrl + Y / Ctrl + Shift + Z");
+        _redoButton.MinWidth = 34;
+        _redoButton.Padding = new Thickness(7, 6, 7, 6);
+        _redoButton.FontSize = 17;
+        _redoButton.Margin = new Thickness(0, 0, 10, 0);
+        AutomationProperties.SetName(_redoButton, "Повторить изменение");
+        actions.Children.Add(_redoButton);
         _saveButton = ActionButton("Сохранить", () => SaveCity(true), "Ctrl + S · сохраняет город и настройки");
         _saveButton.MinWidth = 104;
         _saveButton.Background = AccentDark;
@@ -266,6 +296,29 @@ public sealed class MainWindow : Window
         _upgradeButton = ActionButton("Улучшить здание", Upgrade, "Увеличить уровень здания (до 4)");
         _upgradeButton.Margin = new Thickness(0, 11, 0, 0);
         inspector.Children.Add(_upgradeButton);
+        var variants = new Grid { Margin = new Thickness(0, 7, 0, 0) };
+        variants.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        variants.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        variants.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        _variantPrevious = ActionButton("‹", () => CycleVariant(-1), "Предыдущий вариант оформления");
+        _variantPrevious.MinWidth = 32;
+        _variantPrevious.Padding = new Thickness(6, 5, 6, 5);
+        _variantPrevious.FontSize = 17;
+        AutomationProperties.SetName(_variantPrevious, "Предыдущий вариант оформления");
+        variants.Children.Add(_variantPrevious);
+        _variantLabel = Label("Вариант —", 12, MainInk, FontWeights.SemiBold);
+        _variantLabel.HorizontalAlignment = HorizontalAlignment.Center;
+        _variantLabel.VerticalAlignment = VerticalAlignment.Center;
+        Grid.SetColumn(_variantLabel, 1);
+        variants.Children.Add(_variantLabel);
+        _variantNext = ActionButton("›", () => CycleVariant(1), "Следующий вариант оформления");
+        _variantNext.MinWidth = 32;
+        _variantNext.Padding = new Thickness(6, 5, 6, 5);
+        _variantNext.FontSize = 17;
+        AutomationProperties.SetName(_variantNext, "Следующий вариант оформления");
+        Grid.SetColumn(_variantNext, 2);
+        variants.Children.Add(_variantNext);
+        inspector.Children.Add(variants);
         content.Children.Add(Card(inspector, new Thickness(12, 0, 0, 0)));
 
         var scroll = new ScrollViewer
@@ -399,11 +452,39 @@ public sealed class MainWindow : Window
         if (!TrySelected(out int x, out int y)) return;
         if (_world.TryUpgrade(x, y))
         {
-            ObserveRevision();
+            CaptureWorldEdit();
             SetStatus($"{KindName(_world.GetTile(x, y).Kind)} улучшен до уровня {_world.GetTile(x, y).Level}");
         }
         else SetStatus("Этот участок нельзя улучшить");
         RefreshSelection();
+        _view.Refresh();
+    }
+
+    private void CycleVariant(int delta)
+    {
+        if (!TrySelected(out int x, out int y) || !_world.TryCycleVariant(x, y, delta)) return;
+        CaptureWorldEdit();
+        SetStatus($"{KindName(_world.GetTile(x, y).Kind)} · вариант {_world.GetTile(x, y).Variant + 1} из 8");
+    }
+
+    private void CaptureWorldEdit()
+    {
+        if (_world.Revision == _lastRevision) return;
+        _history.Capture();
+        ObserveRevision();
+        _sim.Step(0);
+        RefreshHud();
+        _view.Refresh();
+    }
+
+    private void ChangeHistory(bool redo)
+    {
+        if (!(redo ? _history.Redo() : _history.Undo())) return;
+        // A restore is a world revision, but must never become another edit.
+        ObserveRevision();
+        _sim.Step(0);
+        SetStatus(redo ? "Изменение возвращено" : "Изменение отменено");
+        RefreshHud();
         _view.Refresh();
     }
 
@@ -491,6 +572,8 @@ public sealed class MainWindow : Window
             _zoomLabel.Text = $"{_view.Zoom * 100:0}%";
             RefreshTools();
             RefreshSelection();
+            _undoButton.IsEnabled = _history.CanUndo;
+            _redoButton.IsEnabled = _history.CanRedo;
         }
         finally { _syncing = false; }
     }
@@ -509,6 +592,8 @@ public sealed class MainWindow : Window
             _selectionTitle.Text = "Не выбран";
             _selectionDetail.Text = "Нажми на участок";
             _upgradeButton.IsEnabled = false;
+            _variantPrevious.IsEnabled = _variantNext.IsEnabled = false;
+            _variantLabel.Text = "Вариант —";
             return;
         }
         var tile = _world.GetTile(x, y);
@@ -517,6 +602,9 @@ public sealed class MainWindow : Window
         _selectionDetail.Text = $"Участок {x + 1} · {y + 1}" +
             (building ? $"\nУровень {tile.Level} из 4" : "");
         _upgradeButton.IsEnabled = building && tile.Level < 4;
+        bool canCycle = _world.CanCycleVariant(x, y);
+        _variantPrevious.IsEnabled = _variantNext.IsEnabled = canCycle;
+        _variantLabel.Text = canCycle ? $"Вариант {tile.Variant + 1}/8" : "Вариант —";
     }
 
     private void ExportWallpaper()
@@ -585,6 +673,12 @@ public sealed class MainWindow : Window
         if (e.Key == Key.S && (Keyboard.Modifiers & ModifierKeys.Control) != 0)
         {
             SaveCity(true);
+            e.Handled = true;
+        }
+        else if ((Keyboard.Modifiers & ModifierKeys.Control) != 0 &&
+            (e.Key == Key.Z || e.Key == Key.Y))
+        {
+            ChangeHistory(e.Key == Key.Y || (Keyboard.Modifiers & ModifierKeys.Shift) != 0);
             e.Handled = true;
         }
         else if (e.Key == Key.Escape)
@@ -692,7 +786,3 @@ public sealed class MainWindow : Window
         return brush;
     }
 }
-
-
-
-

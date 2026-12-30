@@ -21,6 +21,11 @@ public sealed class CityView : FrameworkElement
     public CityView(CityWorld world, CitySimulation simulation)
     { World=world; Simulation=simulation; Focusable=true; SnapsToDevicePixels=false; ClipToBounds=true; }
     public void ResetCamera() { _panX=_panY=0; Zoom=1; }
+    public bool SelectTile(int x,int y)
+    {
+        if(x<0||y<0||x>=World.Width||y>=World.Height)return false;
+        _selectedTile=new Point(x,y);SelectionChanged?.Invoke(this,EventArgs.Empty);InvalidateVisual();return true;
+    }
     public void Refresh() => InvalidateVisual();
     private IsoCamera Camera()
     {
@@ -113,3 +118,4 @@ public sealed class CityView : FrameworkElement
     { _dragStart=null;ReleaseMouseCapture();e.Handled=true; }
     protected override void OnLostMouseCapture(MouseEventArgs e) { _dragStart=null; }
 }
+

@@ -193,8 +193,8 @@ public static class CityArt
             case TileKind.Home: DrawHome(dc,camera,x,y,t,h,d); break;
             case TileKind.Shop: DrawShop(dc,camera,x,y,t,h,d); break;
             case TileKind.Office: DrawOffice(dc,camera,x,y,t,h,d); break;
-            case TileKind.Park: DrawPark(dc,camera,x,y,h,d); break;
-            case TileKind.Plaza: DrawPlaza(dc,camera,x,y,h,d); break;
+            case TileKind.Park: DrawPark(dc,camera,x,y,t.Variant,h,d); break;
+            case TileKind.Plaza: DrawPlaza(dc,camera,x,y,t.Variant,h,d); break;
             case TileKind.Grass:
                 if(Pick(h,5)==0)DrawTree(dc,camera,x,y,.58,.55,13+Pick(h,5),h,d);
                 else if(Pick(h,7)==0)DrawBush(dc,camera,x,y,.75,.30,h,d);
@@ -290,176 +290,563 @@ public static class CityArt
         }
     }
 
+    // Architecture keys are stable per Variant. World projections stay inside
+    // the 128x192 atlas cell at (64,148); tallest ornament is below 125px.
+    private static void RoofGable(DrawingContext dc,IsoCamera c,int x,int y,double a,double b,double e,double f,
+        double z,double pitch,Color roof,Color wall,bool alongX)
+    {
+        var edge=Mul(roof,.58);var far=Blend(roof,C(219,180,148),.13);
+        Box(dc,c,x,y,a,b,e,f,z-.65,z+.9,Mul(roof,.72),roof);
+        if(alongX)
+        {
+            double m=(b+f)/2;
+            Poly(dc,wall,Mul(wall,.67),.65*c.Zoom,P(c,x,y,e,b,z),P(c,x,y,e,f,z),P(c,x,y,e,m,z+pitch));
+            Poly(dc,far,edge,.65*c.Zoom,P(c,x,y,a,b,z+.8),P(c,x,y,e,b,z+.8),P(c,x,y,e,m,z+pitch),P(c,x,y,a,m,z+pitch));
+            Poly(dc,roof,edge,.65*c.Zoom,P(c,x,y,a,m,z+pitch),P(c,x,y,e,m,z+pitch),P(c,x,y,e,f,z+.8),P(c,x,y,a,f,z+.8));
+            for(int i=1;i<5;i++){double t=i/5d,v=m+(f-m)*t,zz=z+pitch-(pitch-.8)*t;Line(dc,P(c,x,y,a,v,zz),P(c,x,y,e,v,zz),Mul(roof,.79),.55*c.Zoom);}
+            Line(dc,P(c,x,y,a,m,z+pitch+.2),P(c,x,y,e,m,z+pitch+.2),Blend(roof,C(224,190,161),.22),1.25*c.Zoom);
+        }
+        else
+        {
+            double m=(a+e)/2;
+            Poly(dc,wall,Mul(wall,.67),.65*c.Zoom,P(c,x,y,a,f,z),P(c,x,y,e,f,z),P(c,x,y,m,f,z+pitch));
+            Poly(dc,far,edge,.65*c.Zoom,P(c,x,y,a,b,z+.8),P(c,x,y,a,f,z+.8),P(c,x,y,m,f,z+pitch),P(c,x,y,m,b,z+pitch));
+            Poly(dc,roof,edge,.65*c.Zoom,P(c,x,y,m,b,z+pitch),P(c,x,y,m,f,z+pitch),P(c,x,y,e,f,z+.8),P(c,x,y,e,b,z+.8));
+            for(int i=1;i<5;i++){double t=i/5d,u=m+(e-m)*t,zz=z+pitch-(pitch-.8)*t;Line(dc,P(c,x,y,u,b,zz),P(c,x,y,u,f,zz),Mul(roof,.79),.55*c.Zoom);}
+            Line(dc,P(c,x,y,m,b,z+pitch+.2),P(c,x,y,m,f,z+pitch+.2),Blend(roof,C(224,190,161),.22),1.25*c.Zoom);
+        }
+    }
+    private static void RoofHip(DrawingContext dc,IsoCamera c,int x,int y,double a,double b,double e,double f,double z,double pitch,Color roof)
+    {
+        double m=(b+f)/2,r0=a+(e-a)*.31,r1=e-(e-a)*.31;
+        var edge=Mul(roof,.58);
+        Box(dc,c,x,y,a,b,e,f,z-.6,z+.8,Mul(roof,.70),roof);
+        Poly(dc,Blend(roof,C(224,185,158),.16),edge,.6*c.Zoom,P(c,x,y,a,b,z+.7),P(c,x,y,e,b,z+.7),P(c,x,y,r1,m,z+pitch),P(c,x,y,r0,m,z+pitch));
+        Poly(dc,Mul(roof,.92),edge,.6*c.Zoom,P(c,x,y,a,b,z+.7),P(c,x,y,a,f,z+.7),P(c,x,y,r0,m,z+pitch));
+        Poly(dc,roof,edge,.6*c.Zoom,P(c,x,y,r0,m,z+pitch),P(c,x,y,r1,m,z+pitch),P(c,x,y,e,f,z+.7),P(c,x,y,a,f,z+.7));
+        Poly(dc,Mul(roof,.75),edge,.6*c.Zoom,P(c,x,y,e,b,z+.7),P(c,x,y,e,f,z+.7),P(c,x,y,r1,m,z+pitch));
+        for(int i=1;i<4;i++){double t=i/4d,v=m+(f-m)*t,zz=z+pitch-(pitch-.7)*t;Line(dc,P(c,x,y,r0+(a-r0)*t,v,zz),P(c,x,y,r1+(e-r1)*t,v,zz),Mul(roof,.81),.55*c.Zoom);}
+        Line(dc,P(c,x,y,r0,m,z+pitch+.15),P(c,x,y,r1,m,z+pitch+.15),Blend(roof,C(224,190,161),.19),1*c.Zoom);
+    }
+    private static void RoofMansard(DrawingContext dc,IsoCamera c,int x,int y,double a,double b,double e,double f,double z,double pitch,Color roof,Color wall,double d,int h)
+    {
+        double ax=a+(e-a)*.19,bx=b+(f-b)*.19,ex=e-(e-a)*.19,fx=f-(f-b)*.19,zz=z+pitch*.72;
+        var edge=Mul(roof,.56);
+        Box(dc,c,x,y,a,b,e,f,z-.7,z+.6,Mul(roof,.66),roof);
+        Poly(dc,Blend(roof,C(218,184,147),.10),edge,.6*c.Zoom,P(c,x,y,a,b,z),P(c,x,y,e,b,z),P(c,x,y,ex,bx,zz),P(c,x,y,ax,bx,zz));
+        Poly(dc,Mul(roof,.88),edge,.6*c.Zoom,P(c,x,y,a,b,z),P(c,x,y,a,f,z),P(c,x,y,ax,fx,zz),P(c,x,y,ax,bx,zz));
+        Poly(dc,Mul(roof,.73),edge,.6*c.Zoom,P(c,x,y,e,b,z),P(c,x,y,e,f,z),P(c,x,y,ex,fx,zz),P(c,x,y,ex,bx,zz));
+        Poly(dc,roof,edge,.6*c.Zoom,P(c,x,y,a,f,z),P(c,x,y,e,f,z),P(c,x,y,ex,fx,zz),P(c,x,y,ax,fx,zz));
+        RoofHip(dc,c,x,y,ax,bx,ex,fx,zz,pitch*.28+1,roof);
+        for(int i=0;i<2;i++)
+        {
+            double u=a+(e-a)*(.23+.35*i),w=(e-a)*.18,v=fx+(f-fx)*.58;
+            Box(dc,c,x,y,u,v-.09,u+w,v+.035,z+2.4,z+8.8,wall);
+            Window(dc,c,x,y,false,v+.035,u+.025,w-.05,z+3.45,4.35,d,h+i+117);
+            RoofGable(dc,c,x,y,u-.012,v-.105,u+w+.012,v+.045,z+8.8,4,roof,wall,false);
+        }
+    }
+    private static void FlatRoof(DrawingContext dc,IsoCamera c,int x,int y,double a,double b,double e,double f,double z,Color trim,Color surface)
+    {
+        Box(dc,c,x,y,a,b,e,f,z-1,z+.8,trim,surface);
+        Quad(dc,c,x,y,a+.045,b+.04,e-.045,f-.04,z+1,surface,Mul(surface,.75),.42);
+        Box(dc,c,x,y,a,b,e,b+.035,z+.8,z+2.1,trim);
+        Box(dc,c,x,y,a,b,a+.035,f,z+.8,z+2.1,trim);
+        Box(dc,c,x,y,e-.035,b,e,f,z+.8,z+2.1,trim);
+        Box(dc,c,x,y,a,f-.035,e,f,z+.8,z+2.1,trim);
+    }
+    private static void Chimney(DrawingContext dc,IsoCamera c,int x,int y,double u,double v,double z,double d)
+    {
+        var brick=Lit(C(145,102,83),d);
+        Box(dc,c,x,y,u,v,u+.105,v+.11,z-2.2,z+5.4,brick);
+        Box(dc,c,x,y,u-.016,v-.016,u+.12,v+.125,z+5.2,z+6.6,Mul(brick,.70));
+    }
+    private static void Porch(DrawingContext dc,IsoCamera c,int x,int y,double a,double e,double f,double front,double z,Color post,Color roof)
+    {
+        double v=Math.Min(.96,front),left=Math.Max(.035,a),right=Math.Min(.965,e);
+        Box(dc,c,x,y,left,f,right,v,0,2.2,post);
+        Box(dc,c,x,y,left,v-.03,left+.025,v,2.2,z,post);
+        Box(dc,c,x,y,right-.025,v-.03,right,v,2.2,z,post);
+        Poly(dc,roof,Mul(roof,.70),.55*c.Zoom,P(c,x,y,left-.015,f,z+2),P(c,x,y,right+.015,f,z+2),P(c,x,y,right+.015,v,z),P(c,x,y,left-.015,v,z));
+    }
+    private static void Balcony(DrawingContext dc,IsoCamera c,int x,int y,double a,double e,double f,double z,double d)
+    {
+        var stone=Lit(C(186,187,172),d);var rail=Lit(C(76,101,103),d);double front=Math.Min(.96,f+.11);
+        Box(dc,c,x,y,a,f,e,front,z-.75,z+.7,stone);
+        Line(dc,P(c,x,y,a,front,z+5.3),P(c,x,y,e,front,z+5.3),rail,.95*c.Zoom);
+        for(int i=0;i<=5;i++){double q=a+(e-a)*i/5;Line(dc,P(c,x,y,q,front,z+.7),P(c,x,y,q,front,z+5.3),rail,.67*c.Zoom);}
+    }
+    private static void Planter(DrawingContext dc,IsoCamera c,int x,int y,double u,double v,double z,double d)
+    {
+        Box(dc,c,x,y,u,v,u+.13,v+.12,z,z+2,Lit(C(160,139,112),d),Lit(C(83,107,81),d));
+        Ellipse(dc,P(c,x,y,u+.065,v+.06,z+4),3.7*c.Zoom,2.8*c.Zoom,Lit(C(91,141,100),d));
+    }
+    private static void MassWindows(DrawingContext dc,IsoCamera c,int x,int y,double a,double b,double e,double f,
+        double lo,double hi,int floors,double d,int h,bool modern,int frontCols,int sideCols)
+    {
+        double step=(hi-lo)/Math.Max(1,floors);
+        for(int i=0;i<floors;i++)
+        {
+            double z=lo+i*step+Math.Clamp(step*.20,2.1,3.8);
+            double wh=Math.Min(modern?11:9,Math.Max(3.2,step*.60));
+            if(z+wh>hi-.8)wh=Math.Max(2,hi-z-.8);
+            for(int j=0;j<sideCols;j++)
+            {
+                double pitch=(f-b)/sideCols,q=b+j*pitch+pitch*.16;
+                if(i==0 && !modern && j==0 && sideCols>1)continue;
+                Window(dc,c,x,y,true,e,q,pitch*.68,z,wh,d,h+i*17+j*7,modern);
+            }
+            for(int j=0;j<frontCols;j++)
+            {
+                double pitch=(e-a)/frontCols,q=a+j*pitch+pitch*.16;
+                if(i==0 && !modern && j==frontCols-1)continue;
+                Window(dc,c,x,y,false,f,q,pitch*.68,z,wh,d,h+i*31+j*11+23,modern);
+            }
+            if(i>0)Cornice(dc,c,x,y,a,b,e,f,lo+i*step,Lit(modern?C(125,149,151):C(227,208,178),d));
+        }
+    }
+    private static void Cornice(DrawingContext dc,IsoCamera c,int x,int y,double a,double b,double e,double f,double z,Color trim)
+    {
+        Line(dc,P(c,x,y,e,b,z),P(c,x,y,e,f,z),Mul(trim,.82),.9*c.Zoom);
+        Line(dc,P(c,x,y,a,f,z),P(c,x,y,e,f,z),trim,.9*c.Zoom);
+    }
+
     private static void DrawHome(DrawingContext dc,IsoCamera c,int x,int y,Tile t,int h,double d)
     {
-        int variant=Pick(h,Plaster.Length);
-        int floors=Math.Clamp(t.Level+1,2,5);
-        // Slight setbacks and asymmetry distinguish townhouses without breaking the block.
-        double a=.13+Pick(h,3)*.035,b=.13+Pick(h/7,3)*.035,e=.86,f=.86;
-        double height=15.5*floors+2;
-        var plaster=Lit(Plaster[variant],d);
-        var roof=Lit(Roofs[Pick(t.Variant+variant,Roofs.Length)],d);
-        Shadow(dc,c,x,y,.56,.58,24,10.5);
-        Box(dc,c,x,y,a-.045,b-.045,e+.045,f+.045,0,3,Lit(C(121,132,126),d));
-        Box(dc,c,x,y,a,b,e,f,3,height,plaster);
-        FacadeFloors(dc,c,x,y,a,b,e,f,height,floors,d,h,false);
-        double doorQ=a+(e-a)*.64;
-        Door(dc,c,x,y,false,f,doorQ,.17,d,Lit(C(122,82,71),d));
-        Box(dc,c,x,y,doorQ-.025,f,doorQ+.19,Math.Min(1,f+.095),0,2.1,Lit(C(155,160,148),d));
-        // Clean eaves and gabled roof, with individually readable planes and terracotta ribs.
-        double ra=a-.045,rb=b-.045,re=e+.045,rf=f+.045,mid=(rb+rf)*.50;
-        double pitch=9+Pick(h/11,5);
-        var eave=Lit(C(92,99,95),d);
-        Box(dc,c,x,y,ra,rb,re,rf,height-.8,height+1.15,eave,roof);
-        Poly(dc,plaster,Mul(plaster,.67),.65*c.Zoom,P(c,x,y,re,rb,height),P(c,x,y,re,rf,height),P(c,x,y,re,mid,height+pitch));
-        Poly(dc,Blend(roof,C(219,180,148),.12),Mul(roof,.62),.65*c.Zoom,
-            P(c,x,y,ra,rb,height+1),P(c,x,y,re,rb,height+1),P(c,x,y,re,mid,height+pitch),P(c,x,y,ra,mid,height+pitch));
-        Poly(dc,roof,Mul(roof,.61),.65*c.Zoom,
-            P(c,x,y,ra,mid,height+pitch),P(c,x,y,re,mid,height+pitch),P(c,x,y,re,rf,height+1),P(c,x,y,ra,rf,height+1));
-        for(int i=1;i<5;i++)
+        int style=Pick(t.Variant,8),floors=Math.Clamp(t.Level+1,2,5);
+        var plaster=Lit(Plaster[Pick(h,Plaster.Length)],d);
+        var roof=Lit(Roofs[style%Roofs.Length],d);
+        var stone=Lit(C(140,145,132),d);var trim=Lit(C(222,207,181),d);
+        Shadow(dc,c,x,y,.54,.56,24,10.5);
+        if(style==7)
         {
-            double v=mid+(rf-mid)*i/5.0, zz=height+pitch-(pitch-1)*i/5.0;
-            Line(dc,P(c,x,y,ra,v,zz),P(c,x,y,re,v,zz),Mul(roof,.80),.52*c.Zoom);
+            // Courtyard duplex: two distinct roof heights and a narrow shared entrance.
+            double low=12.8*floors+1,high=15*floors+2;
+            Box(dc,c,x,y,.07,.11,.48,.89,0,3,stone);
+            Box(dc,c,x,y,.07,.11,.48,.83,3,low,plaster);
+            MassWindows(dc,c,x,y,.07,.11,.48,.83,3,low,floors,d,h,false,1,2);
+            RoofGable(dc,c,x,y,.045,.085,.505,.855,low,11,roof,plaster,false);
+            var second=Blend(plaster,Lit(C(198,166,135),d),.38);
+            Box(dc,c,x,y,.49,.20,.89,.82,0,3,stone);
+            Box(dc,c,x,y,.49,.20,.89,.82,3,high,second);
+            MassWindows(dc,c,x,y,.49,.20,.89,.82,3,high,floors,d,h+61,false,1,2);
+            RoofGable(dc,c,x,y,.466,.175,.915,.845,high,10,Mul(roof,.87),second,true);
+            Door(dc,c,x,y,false,.83,.21,.17,d,Lit(C(118,81,69),d));
+            Door(dc,c,x,y,false,.82,.59,.17,d,Lit(C(83,111,105),d));
+            Box(dc,c,x,y,.45,.86,.54,.96,0,2.1,stone);
+            DrawBush(dc,c,x,y,.86,.93,h+8,d);
+            return;
         }
-        Line(dc,P(c,x,y,ra,mid,height+pitch+.25),P(c,x,y,re,mid,height+pitch+.25),Blend(roof,C(224,190,161),.22),1.25*c.Zoom);
-        if(Pick(h,3)!=1)
+        // Real width/setback/floor height differences instead of eight painted cubes.
+        var (a,b,e,f,storey)=style switch
         {
-            var chimney=Lit(C(145,102,83),d);
-            var cx=ra+.17;var cy=mid+.08;
-            Box(dc,c,x,y,cx,cy,cx+.12,cy+.12,height+pitch-3,height+pitch+4.0,chimney);
-            Box(dc,c,x,y,cx-.016,cy-.016,cx+.136,cy+.136,height+pitch+4,height+pitch+5,Mul(chimney,.70));
+            0=>(.16,.11,.82,.86,15.2), 1=>(.11,.16,.89,.75,12.9),
+            2=>(.13,.14,.87,.85,15.1), 3=>(.12,.19,.87,.72,12.5),
+            4=>(.22,.10,.80,.85,14.4), 5=>(.13,.12,.87,.78,15.1),
+            6=>(.08,.12,.89,.78,16.0), _=>(.13,.13,.86,.86,14.5)
+        };
+        double height=storey*floors+2,baseZ=3;
+        bool modern=style is 3 or 6;
+        if(style==3)plaster=Lit(Blend(Plaster[Pick(h,Plaster.Length)],C(205,213,196),.48),d);
+        if(style==5)plaster=Lit(Blend(Plaster[Pick(h,Plaster.Length)],C(177,113,89),.30),d);
+        Box(dc,c,x,y,a-.035,b-.035,e+.035,f+.035,0,baseZ,stone);
+        Box(dc,c,x,y,a,b,e,f,baseZ,height,plaster);
+        MassWindows(dc,c,x,y,a,b,e,f,baseZ,height,floors,d,h,modern,style==6?3:2,2);
+        double doorQ=style is 1 or 3?(a+e)*.5-.085:a+(e-a)*.63;
+        Door(dc,c,x,y,false,f,doorQ,.17,d,Lit(style==3?C(91,112,112):C(122,82,71),d));
+        Box(dc,c,x,y,doorQ-.025,f,doorQ+.19,Math.Min(.985,f+.13),0,2.1,stone);
+        double ra=a-.035,rb=b-.035,re=e+.035,rf=f+.035;
+        switch(style)
+        {
+            case 0:
+                RoofGable(dc,c,x,y,ra,rb,re,rf,height,12,roof,plaster,true);
+                Chimney(dc,c,x,y,ra+.15,(rb+rf)*.5+.035,height+9,d);
+                break;
+            case 1:
+                RoofHip(dc,c,x,y,ra,rb,re,rf,height,11,roof);
+                Porch(dc,c,x,y,doorQ-.12,doorQ+.28,f,.94,13.3,trim,roof);
+                DrawBush(dc,c,x,y,.21,.90,h,d);DrawBush(dc,c,x,y,.77,.89,h+1,d);
+                break;
+            case 2:
+                RoofMansard(dc,c,x,y,ra,rb,re,rf,height,14,roof,plaster,d,h);
+                Cornice(dc,c,x,y,a,b,e,f,height-2,trim);
+                Balcony(dc,c,x,y,a+.09,e-.09,f,height-storey+3,d);
+                break;
+            case 3:
+                FlatRoof(dc,c,x,y,ra,rb,re,rf,height,trim,Lit(C(116,139,112),d));
+                Box(dc,c,x,y,a+.10,b+.08,a+.34,b+.26,height+2.2,height+7,Lit(C(143,161,157),d),Lit(C(183,194,182),d));
+                var wood=Lit(C(161,131,92),d);
+                Box(dc,c,x,y,a,f,e,.94,0,2.2,wood);
+                for(int i=1;i<4;i++){double q=a+(e-a)*i/4;Line(dc,P(c,x,y,q,f,2.3),P(c,x,y,q,.94,2.3),Mul(wood,.79),.5*c.Zoom);}
+                Porch(dc,c,x,y,doorQ-.14,doorQ+.31,f,.91,12.5,Lit(C(112,126,126),d),Lit(C(79,106,108),d));
+                DrawBush(dc,c,x,y,.15,.93,h,d);
+                break;
+            case 4:
+                RoofGable(dc,c,x,y,ra,rb,re,rf,height,17,roof,plaster,false);
+                Chimney(dc,c,x,y,(ra+re)*.5+.07,rb+.13,height+13,d);
+                DrawTree(dc,c,x,y,.11,.24,16,h,d);
+                break;
+            case 5:
+                FlatRoof(dc,c,x,y,ra,rb,re,rf,height,trim,roof);
+                double bayFront=Math.Min(.92,f+.125),bayLo=Math.Max(5,storey-1);
+                Box(dc,c,x,y,a+.11,f,a+.34,bayFront,bayLo,height-4,Blend(plaster,trim,.20));
+                for(int i=0;i<floors-1;i++)
+                {
+                    double zz=bayLo+3+i*(height-4-bayLo)/(floors-1);
+                    Window(dc,c,x,y,false,bayFront,a+.145,.16,zz,7,d,h+i,true,true);
+                }
+                Box(dc,c,x,y,a+.086,f-.012,a+.364,bayFront+.02,height-4,height-2.4,trim);
+                Box(dc,c,x,y,a+.02,f-.015,e-.02,f+.04,height,height+3,plaster);
+                Box(dc,c,x,y,a+.13,f-.02,e-.13,f+.045,height+3,height+7,plaster);
+                Box(dc,c,x,y,a+.27,f-.02,e-.27,f+.045,height+7,height+11,plaster);
+                Line(dc,P(c,x,y,a+.02,f+.045,height+3),P(c,x,y,e-.02,f+.045,height+3),trim,.9*c.Zoom);
+                break;
+            case 6:
+                FlatRoof(dc,c,x,y,ra,rb,re,rf,height,trim,Lit(C(110,129,130),d));
+                for(int i=1;i<floors;i++)
+                    Balcony(dc,c,x,y,a+.05,e-.05,f,baseZ+i*(height-baseZ)/floors+1.5,d);
+                Box(dc,c,x,y,a+.13,b+.10,a+.37,b+.29,height+1.5,height+7,Lit(C(123,143,141),d));
+                Planter(dc,c,x,y,e-.23,f-.13,height+2.1,d);
+                break;
         }
-        if(Pick(h,3)==0)DrawBush(dc,c,x,y,.16,.93,h,d);
-        else if(Pick(h,4)==1)StreetLamp(dc,c,x,y,.89,.92,d);
+        if(style is 0 or 4)
+        {
+            if(Pick(h,3)==0)DrawBush(dc,c,x,y,.16,.93,h,d);
+            else if(Pick(h,4)==1)StreetLamp(dc,c,x,y,.89,.92,d);
+        }
     }
 
     private static void DrawShop(DrawingContext dc,IsoCamera c,int x,int y,Tile t,int h,double d)
     {
-        int level=Math.Clamp(t.Level,1,4);
-        double a=.10,b=.12,e=.88,f=.84,height=24+15.0*(level-1);
-        var stucco=Lit(Blend(Plaster[Pick(h,Plaster.Length)],C(195,192,166),.22),d);
-        var signColor=Pick(h,3) switch { 0=>C(190,103,84),1=>C(82,147,145),_=>C(181,151,87) };
-        signColor=Lit(signColor,d);
+        int style=Pick(t.Variant,8),level=Math.Clamp(t.Level,1,4);
+        var (a,b,e,f,baseHeight)=style switch
+        {
+            0=>(.10,.12,.88,.77,22d),1=>(.27,.20,.78,.70,18d),2=>(.07,.15,.91,.80,25d),
+            3=>(.09,.11,.89,.84,27d),4=>(.16,.11,.86,.86,24d),5=>(.11,.14,.82,.76,22d),
+            6=>(.11,.12,.88,.79,22d),_=>(.12,.12,.88,.78,23d)
+        };
+        double height=baseHeight+14.5*(level-1),frontZ=14.5;
+        var stucco=Lit(Blend(Plaster[Pick(h,Plaster.Length)],style==4?C(172,105,86):C(195,192,166),style==4?.43:.22),d);
+        var signColor=Lit((style%3) switch {0=>C(190,103,84),1=>C(82,147,145),_=>C(181,151,87)},d);
+        var roof=Lit(Roofs[(style+2)%Roofs.Length],d);var trim=Lit(C(205,197,172),d);
         Shadow(dc,c,x,y,.55,.56,25,11);
         Box(dc,c,x,y,a,b,e,f,1,height,stucco);
-        // Broad shopfront, upper storey(s), thick cornice and a setback roof skylight.
-        double storefront=14.5;
-        Window(dc,c,x,y,false,f,a+.05,.24,2.3,12,d,h+3,true,true);
-        Window(dc,c,x,y,false,f,a+.34,.19,2.3,12,d,h+7,true,true);
-        Door(dc,c,x,y,false,f,e-.17,.13,d,Lit(C(86,90,85),d));
-        Window(dc,c,x,y,true,e,b+.06,.23,2.3,12,d,h+13,true,true);
-        Window(dc,c,x,y,true,e,b+.36,.22,2.3,12,d,h+19,true,true);
-        FaceRect(dc,c,x,y,false,f,a+.02,e-.02,storefront,storefront+4,signColor);
-        FaceRect(dc,c,x,y,true,e,b+.02,f-.02,storefront,storefront+4,Mul(signColor,.87));
-        var glyph=IsNight(d)?C(255,231,173):C(244,231,207);
-        for(int i=0;i<4;i++) 
+        double w=e-a,depth=f-b;
+        bool modern=style is 2 or 3 or 6;
+        int frontCols=style==3?3:2;
+        for(int i=0;i<frontCols;i++)
         {
-            var q=a+.13+i*.115;
-            FaceRect(dc,c,x,y,false,f,q,q+.055,storefront+1.0,storefront+2.6,glyph);
+            double step=w/(frontCols+1),q=a+.035+step*i;
+            Window(dc,c,x,y,false,f,q,step*.82,2.3,12,d,h+3+i*7,true,true);
         }
-        // Striped weather awning under the sign, projecting over pavement.
-        double awningEnd=Math.Min(1.035,f+.13);
-        var strip=Blend(signColor,C(241,223,174),.62);
-        for(int i=0;i<7;i++)
+        Door(dc,c,x,y,false,f,e-Math.Min(.16,w*.24),Math.Min(.13,w*.21),d,Lit(C(86,90,85),d));
+        for(int i=0;i<2;i++)
         {
-            double l=a+(e-a)*i/7.0,r=a+(e-a)*(i+1)/7.0;
-            var col=i%2==0?signColor:strip;
-            Poly(dc,col,Mul(col,.78),.28*c.Zoom,
-                P(c,x,y,l,f,storefront-.2),P(c,x,y,r,f,storefront-.2),P(c,x,y,r,awningEnd,storefront-2.8),P(c,x,y,l,awningEnd,storefront-2.8));
+            double step=depth/2;Window(dc,c,x,y,true,e,b+.035+i*step,step*.72,2.3,12,d,h+13+i*11,true,true);
         }
-        Line(dc,P(c,x,y,a,awningEnd,storefront-2.8),P(c,x,y,e,awningEnd,storefront-2.8),Mul(signColor,.70),1.0*c.Zoom);
-        for(int i=1;i<level;i++)
+        FaceRect(dc,c,x,y,false,f,a+.02,e-.02,frontZ,frontZ+4,signColor);
+        FaceRect(dc,c,x,y,true,e,b+.02,f-.02,frontZ,frontZ+4,Mul(signColor,.87));
+        var glyph=IsNight(d)?C(255,230,167):C(244,231,207);
+        for(int i=0;i<4;i++)
         {
-            double zz=21+(i-1)*15;
-            for(int j=0;j<2;j++)
+            double q=a+w*(.16+.15*i);
+            FaceRect(dc,c,x,y,false,f,q,q+w*.063,frontZ+1.0,frontZ+2.5,glyph);
+        }
+        for(int floor=1;floor<level;floor++)
+        {
+            double z=baseHeight+2+(floor-1)*14.5;
+            for(int i=0;i<2;i++)
             {
-                Window(dc,c,x,y,false,f,a+.12+j*.29,.16,zz,8,d,h+37+i*13+j);
-                Window(dc,c,x,y,true,e,b+.10+j*.26,.15,zz,8,d,h+53+i*17+j);
+                Window(dc,c,x,y,false,f,a+w*(.16+i*.43),w*.26,z,8,d,h+37+floor*13+i,modern);
+                Window(dc,c,x,y,true,e,b+depth*(.16+i*.43),depth*.26,z,8,d,h+53+floor*17+i,modern);
             }
         }
-        var cornice=Lit(C(205,197,172),d);
-        Box(dc,c,x,y,a-.03,b-.03,e+.03,f+.03,height-1,height+2,cornice);
-        Box(dc,c,x,y,a+.055,b+.045,e-.055,f-.04,height+1.9,height+4,Lit(C(108,124,123),d));
-        if(Pick(h,2)==0)
+        double ra=a-.035,rb=b-.035,re=e+.035,rf=f+.035;
+        Cornice(dc,c,x,y,a,b,e,f,height-1,trim);
+        switch(style)
         {
-            Box(dc,c,x,y,a+.13,b+.14,a+.35,b+.35,height+4,height+6,Lit(C(113,131,136),d),Lit(C(143,179,187),d));
+            case 0: // Bistro canopy and outdoor cafe table.
+                ShopAwning(dc,c,x,y,a,e,f,Math.Min(.97,f+.15),frontZ,signColor,false);
+                FlatRoof(dc,c,x,y,ra,rb,re,rf,height,trim,Lit(C(113,131,136),d));
+                CafeSet(dc,c,x,y,.20,.91,d);
+                break;
+            case 1: // Compact kiosk: broad hipped cap and projecting service counter.
+                RoofHip(dc,c,x,y,ra-.04,rb-.04,re+.04,rf+.035,height,8,roof);
+                Box(dc,c,x,y,a+.04,f,e-.04,Math.Min(.93,f+.13),5,7,Lit(C(163,128,88),d));
+                DrawBush(dc,c,x,y,.13,.78,h,d);DrawBush(dc,c,x,y,.92,.79,h+1,d);
+                break;
+            case 2: // Covered market: long gable and posts framing stall frontage.
+                RoofGable(dc,c,x,y,ra,rb,re,rf,height,12,roof,stucco,true);
+                Porch(dc,c,x,y,a+.02,e-.02,f,.96,frontZ-.4,trim,roof);
+                Basket(dc,c,x,y,.20,.93,d);Basket(dc,c,x,y,.40,.93,d);
+                break;
+            case 3: // Boutique with restrained flat canopy and glazed rooftop light.
+                FlatRoof(dc,c,x,y,ra,rb,re,rf,height,trim,Lit(C(103,125,133),d));
+                Box(dc,c,x,y,a+.14,b+.16,e-.13,f-.14,height+2,height+5,Lit(C(109,141,149),d),Lit(C(151,187,188),d));
+                Box(dc,c,x,y,a,f,e,Math.Min(.97,f+.10),frontZ-.3,frontZ+.9,Mul(signColor,.78));
+                break;
+            case 4: // Historic brick storefront, front-facing gable & masonry bands.
+                RoofGable(dc,c,x,y,ra,rb,re,rf,height,15,roof,stucco,false);
+                Chimney(dc,c,x,y,(ra+re)*.5+.07,rb+.14,height+10,d);
+                ShopAwning(dc,c,x,y,a+.09,e-.09,f,.975,frontZ,Lit(C(146,92,76),d),false,3);
+                break;
+            case 5: // Corner bakery with awnings on two street elevations.
+                RoofMansard(dc,c,x,y,ra,rb,re,rf,height,11,roof,stucco,d,h);
+                ShopAwning(dc,c,x,y,a,e,f,.94,frontZ,signColor,false);
+                ShopAwning(dc,c,x,y,b,f,e,.96,frontZ,Mul(signColor,.90),true);
+                break;
+            case 6: // Restaurant roof terrace, plants and tables.
+                FlatRoof(dc,c,x,y,ra,rb,re,rf,height,trim,Lit(C(125,139,117),d));
+                Box(dc,c,x,y,a+.09,b+.08,a+.35,b+.26,height+2,height+8,Lit(C(140,160,156),d));
+                Planter(dc,c,x,y,e-.20,f-.14,height+2,d);
+                Ellipse(dc,P(c,x,y,.53,.53,height+5.2),4*c.Zoom,2.1*c.Zoom,Lit(C(213,182,133),d));
+                Porch(dc,c,x,y,a+.06,e-.06,f,.96,frontZ-.4,trim,signColor);
+                break;
+            case 7: // Two-stage commercial block, stepped roof & side stair mass.
+                FlatRoof(dc,c,x,y,ra,rb,re,rf,height,trim,roof);
+                Box(dc,c,x,y,a+.04,b+.045,a+.36,b+.36,height+1.6,height+8,stucco);
+                RoofHip(dc,c,x,y,a+.02,b+.02,a+.38,b+.38,height+8,6,roof);
+                Box(dc,c,x,y,e-.21,f-.10,e+.015,f+.13,1,17,Lit(C(144,164,159),d));
+                Window(dc,c,x,y,false,f+.13,e-.19,.16,2.3,11,d,h+83,true,true);
+                break;
         }
-        else Box(dc,c,x,y,e-.25,b+.08,e-.08,b+.24,height+4,height+8,Lit(C(122,130,125),d));
-        if(Pick(h,3)==0)DrawBush(dc,c,x,y,e+.01,.89,h,d);
+    }
+    private static void ShopAwning(DrawingContext dc,IsoCamera c,int x,int y,double q0,double q1,double axis,double edge,double z,Color col,bool sideX,int strips=7)
+    {
+        var pale=Blend(col,C(241,223,174),.62);
+        for(int i=0;i<strips;i++)
+        {
+            double l=q0+(q1-q0)*i/strips,r=q0+(q1-q0)*(i+1)/strips;
+            var fill=i%2==0?col:pale;
+            Poly(dc,fill,Mul(fill,.78),.35*c.Zoom,FacePoint(c,x,y,sideX,axis,l,z-.2),FacePoint(c,x,y,sideX,axis,r,z-.2),FacePoint(c,x,y,sideX,edge,r,z-2.8),FacePoint(c,x,y,sideX,edge,l,z-2.8));
+        }
+        Line(dc,FacePoint(c,x,y,sideX,edge,q0,z-2.8),FacePoint(c,x,y,sideX,edge,q1,z-2.8),Mul(col,.70),1*c.Zoom);
+    }
+    private static void CafeSet(DrawingContext dc,IsoCamera c,int x,int y,double u,double v,double d)
+    {
+        var iron=Lit(C(76,94,94),d);var wood=Lit(C(185,147,108),d);
+        Line(dc,P(c,x,y,u,v,0),P(c,x,y,u,v,4),iron,1*c.Zoom);
+        Ellipse(dc,P(c,x,y,u,v,4),4*c.Zoom,2.2*c.Zoom,wood,iron,.6*c.Zoom);
+        Ellipse(dc,P(c,x,y,u+.14,v,1.8),2.1*c.Zoom,1.25*c.Zoom,wood);
+        Ellipse(dc,P(c,x,y,u-.12,v-.02,1.8),2.1*c.Zoom,1.25*c.Zoom,wood);
+    }
+    private static void Basket(DrawingContext dc,IsoCamera c,int x,int y,double u,double v,double d)
+    {
+        Box(dc,c,x,y,u-.065,v-.04,u+.065,v+.04,0,3,Lit(C(157,122,82),d));
+        Ellipse(dc,P(c,x,y,u,v,3.2),2.6*c.Zoom,1.4*c.Zoom,Lit(C(184,115,82),d));
     }
 
     private static void DrawOffice(DrawingContext dc,IsoCamera c,int x,int y,Tile t,int h,double d)
     {
-        var facade=Lit(OfficeFaces[Pick(h,OfficeFaces.Length)],d);
-        int floors=Math.Clamp(2+t.Level,3,6);
-        var a=.14;var b=.15;var e=.87;var f=.88;double height=15.5*floors+2;
-        Shadow(dc,c,x,y,.55,.59,25,11);
-        Box(dc,c,x,y,a-.035,b-.04,e+.035,f+.04,0,4,Lit(C(117,130,135),d));
-        Box(dc,c,x,y,a,b,e,f,4,height,facade);
-        FacadeFloors(dc,c,x,y,a,b,e,f,height,floors,d,h,true);
-        // Concrete vertical mullions and a central glass lobby insert.
-        var mullion=Lit(Blend(facade,C(225,226,203),.33),d);
-        for(int i=0;i<4;i++)
+        int style=Pick(t.Variant,8),floors=Math.Clamp(2+t.Level,3,6);
+        var facade=Lit(OfficeFaces[style%OfficeFaces.Length],d);
+        var trim=Lit(C(177,190,183),d);var glass=Lit(C(59,100,122),d);
+        var brick=Lit(Blend(Plaster[Pick(h,Plaster.Length)],C(164,112,92),.57),d);
+        var roof=Lit(Roofs[(style+1)%Roofs.Length],d);
+        Shadow(dc,c,x,y,.55,.56,25,11);
+        double height=15.5*floors+3;
+        switch(style)
         {
-            double q=a+(e-a)*i/3;
-            Line(dc,FacePoint(c,x,y,false,f,q,4),FacePoint(c,x,y,false,f,q,height),mullion,1.0*c.Zoom);
-            q=b+(f-b)*i/3;
-            Line(dc,FacePoint(c,x,y,true,e,q,4),FacePoint(c,x,y,true,e,q,height),Mul(mullion,.82),1.0*c.Zoom);
+            case 0:
+                // Civic masonry, broad cornice and stone pilasters.
+                OfficeMass(dc,c,x,y,.10,.12,.90,.86,3,height,floors,d,h,brick,trim,2,2,false,false);
+                MasonryPilasters(dc,c,x,y,.10,.12,.90,.86,4,height-1,d);
+                Lobby(dc,c,x,y,.10,.90,.86,d);
+                FlatRoof(dc,c,x,y,.06,.085,.94,.90,height,trim,roof);
+                Box(dc,c,x,y,.34,.18,.66,.43,height+2,height+9,brick,trim);
+                break;
+            case 1:
+                // Slim vertically ribbed glass tower, wider ground lobby.
+                Box(dc,c,x,y,.10,.12,.90,.88,0,14,Lit(C(145,158,151),d));
+                Lobby(dc,c,x,y,.10,.90,.88,d);
+                OfficeMass(dc,c,x,y,.25,.24,.76,.75,14,height+7,floors-1,d,h,facade,trim,2,2,true,true);
+                FlatRoof(dc,c,x,y,.22,.21,.79,.78,height+7,trim,glass);
+                OfficePlant(dc,c,x,y,.35,.32,height+9,d);
+                Antenna(dc,c,x,y,.68,.64,height+10,height+18,d);
+                break;
+            case 2:
+                // Stepped tower: wide podium, inset main mass and second setback.
+                double pod=16.2,step=height-16;
+                OfficeMass(dc,c,x,y,.09,.10,.91,.90,2,pod,1,d,h,brick,trim,3,2,true,false);
+                Lobby(dc,c,x,y,.09,.91,.90,d);
+                FlatRoof(dc,c,x,y,.055,.07,.945,.93,pod,trim,Lit(C(112,134,115),d));
+                OfficeMass(dc,c,x,y,.19,.18,.80,.81,pod+1.6,step,floors-2,d,h+39,facade,trim,2,2,true,true);
+                Box(dc,c,x,y,.17,.16,.82,.83,step-.8,step+1.8,trim);
+                OfficeMass(dc,c,x,y,.29,.26,.73,.68,step+1.3,height,1,d,h+76,facade,trim,2,1,true,true);
+                FlatRoof(dc,c,x,y,.265,.235,.755,.705,height,trim,glass);
+                Planter(dc,c,x,y,.77,.76,pod+1.8,d);
+                break;
+            case 3:
+                // Broad horizontal ribbon-glass body above inset podium.
+                Box(dc,c,x,y,.175,.19,.825,.81,0,13,Lit(C(145,159,153),d));
+                Lobby(dc,c,x,y,.175,.825,.81,d);
+                OfficeMass(dc,c,x,y,.075,.14,.925,.86,13,height-7,floors-1,d,h,facade,trim,3,2,true,true);
+                FlatRoof(dc,c,x,y,.045,.105,.955,.895,height-7,trim,Lit(C(112,134,115),d));
+                Box(dc,c,x,y,.25,.26,.69,.65,height-5,height-1,Lit(C(106,129,137),d),Lit(C(145,176,177),d));
+                break;
+            case 4:
+                // Offset corner landmark with lower attached annex.
+                OfficeMass(dc,c,x,y,.07,.13,.40,.84,1,height*.49,Math.Max(1,floors/2),d,h+13,brick,trim,1,2,false,false);
+                FlatRoof(dc,c,x,y,.045,.10,.425,.87,height*.49,trim,roof);
+                OfficeMass(dc,c,x,y,.43,.20,.88,.77,1,height+6,floors,d,h,facade,trim,2,2,true,true);
+                FlatRoof(dc,c,x,y,.405,.175,.905,.80,height+6,trim,glass);
+                Box(dc,c,x,y,.55,.32,.76,.56,height+8,height+14,facade,trim);
+                Antenna(dc,c,x,y,.70,.47,height+14,height+19,d);
+                break;
+            case 5:
+                // Historic masonry headquarters with roof crown and clock face.
+                OfficeMass(dc,c,x,y,.115,.14,.885,.86,2,height-10,floors,d,h,brick,trim,3,2,false,false);
+                MasonryPilasters(dc,c,x,y,.115,.14,.885,.86,3,height-11,d);
+                Lobby(dc,c,x,y,.115,.885,.86,d);
+                RoofMansard(dc,c,x,y,.08,.105,.92,.895,height-10,15,roof,brick,d,h);
+                Box(dc,c,x,y,.39,.66,.63,.85,height-5,height+9,brick,trim);
+                ClockFace(dc,c,x,y,.51,.85,height+3,d);
+                RoofGable(dc,c,x,y,.37,.64,.65,.87,height+9,7,roof,brick,false);
+                break;
+            case 6:
+                // Atrium office with a raised glass skylight.
+                OfficeMass(dc,c,x,y,.095,.12,.905,.87,2,height-6,floors,d,h,facade,trim,3,3,true,false);
+                Lobby(dc,c,x,y,.095,.905,.87,d);
+                FlatRoof(dc,c,x,y,.06,.085,.94,.905,height-6,trim,Lit(C(119,140,126),d));
+                Box(dc,c,x,y,.22,.27,.78,.66,height-4,height,Lit(C(133,155,157),d),glass);
+                RoofGable(dc,c,x,y,.20,.25,.80,.68,height,8,Lit(C(108,158,168),d),Lit(C(132,177,181),d),true);
+                for(int i=1;i<5;i++){double u=.20+.60*i/5;Line(dc,P(c,x,y,u,.25,height+.8),P(c,x,y,u,.465,height+8),trim,.7*c.Zoom);Line(dc,P(c,x,y,u,.465,height+8),P(c,x,y,u,.68,height+.8),trim,.7*c.Zoom);}
+                break;
+            case 7:
+                // Paired wings and shared connecting podium.
+                Box(dc,c,x,y,.075,.10,.925,.89,0,11,Lit(C(142,158,153),d));
+                Lobby(dc,c,x,y,.075,.925,.89,d);
+                OfficeMass(dc,c,x,y,.11,.19,.47,.79,11,height-12,Math.Max(1,floors-2),d,h+7,facade,trim,1,2,true,true);
+                FlatRoof(dc,c,x,y,.085,.165,.495,.815,height-12,trim,Lit(C(116,140,120),d));
+                OfficeMass(dc,c,x,y,.52,.11,.89,.82,11,height,floors-1,d,h+31,brick,trim,1,3,true,false);
+                FlatRoof(dc,c,x,y,.495,.085,.915,.845,height,trim,glass);
+                OfficePlant(dc,c,x,y,.61,.20,height+2,d);
+                break;
         }
-        var lobby=Lit(C(48,85,101),d);
-        FaceRect(dc,c,x,y,false,f,.39,.61,1.8,14.9,lobby,mullion,.9);
-        Line(dc,FacePoint(c,x,y,false,f,.50,2),FacePoint(c,x,y,false,f,.50,14.8),mullion,.8*c.Zoom);
-        var parapet=Lit(C(171,183,181),d);
-        Box(dc,c,x,y,a-.025,b-.025,e+.025,f+.025,height-1,height+2,parapet,Lit(C(98,118,124),d));
-        Box(dc,c,x,y,a+.14,b+.13,e-.14,f-.14,height+2,height+5,Lit(C(99,123,136),d),Lit(C(128,159,165),d));
-        var machinery=Lit(C(116,127,126),d);
-        Box(dc,c,x,y,a+.13,b+.16,a+.34,b+.35,height+5,height+10,machinery);
-        Line(dc,P(c,x,y,a+.16,b+.19,height+10.2),P(c,x,y,a+.31,b+.19,height+10.2),Mul(machinery,.66),.7*c.Zoom);
-        if(Pick(h,3)==0)
+    }
+    private static void OfficeMass(DrawingContext dc,IsoCamera c,int x,int y,double a,double b,double e,double f,double lo,double hi,int floors,double d,int h,Color facade,Color trim,int frontCols,int sideCols,bool modern,bool ribbons)
+    {
+        Box(dc,c,x,y,a,b,e,f,lo,hi,facade);
+        if(!ribbons)MassWindows(dc,c,x,y,a,b,e,f,lo,hi,floors,d,h,modern,frontCols,sideCols);
+        else RibbonFloors(dc,c,x,y,a,b,e,f,lo,hi,floors,d,h);
+        Cornice(dc,c,x,y,a,b,e,f,lo+.6,trim);Cornice(dc,c,x,y,a,b,e,f,hi-.65,trim);
+    }
+    private static void RibbonFloors(DrawingContext dc,IsoCamera c,int x,int y,double a,double b,double e,double f,double lo,double hi,int floors,double d,int h)
+    {
+        double step=(hi-lo)/Math.Max(1,floors);
+        var trim=Lit(C(154,179,183),d);var blue=Lit(C(63,104,126),d);
+        for(int row=0;row<floors;row++)
         {
-            var pole=P(c,x,y,e-.22,f-.22,height+5);
-            Line(dc,pole,P(c,x,y,e-.22,f-.22,height+17),Lit(C(180,188,171),d),1*c.Zoom);
-            Ellipse(dc,P(c,x,y,e-.22,f-.22,height+17),.8*c.Zoom,.8*c.Zoom,C(224,87,68));
+            double z=lo+row*step+Math.Min(step*.17,2.4),zh=Math.Max(3,Math.Min(step*.64,hi-z-.6));
+            for(int side=0;side<2;side++)
+            {
+                bool sx=side==1;double start=sx?b:a,end=sx?f:e,axis=sx?e:f;
+                double left=start+.035,right=end-.035;
+                FaceRect(dc,c,x,y,sx,axis,left,right,z,z+zh,blue);
+                for(int j=0;j<4;j++)
+                {
+                    double q=left+(right-left)*j/4.0,span=(right-left)/4;
+                    if(d<.58&&Pick(h+row*13+j*31+side*7,5)<2)
+                        FaceRect(dc,c,x,y,sx,axis,q+.014,q+span-.014,z+.7,z+zh-.7,C(245,207,144));
+                    Line(dc,FacePoint(c,x,y,sx,axis,q,z),FacePoint(c,x,y,sx,axis,q,z+zh),trim,.7*c.Zoom);
+                }
+                Line(dc,FacePoint(c,x,y,sx,axis,left,z+zh),FacePoint(c,x,y,sx,axis,right,z+zh),trim,.8*c.Zoom);
+            }
         }
-        if(Pick(h,2)==0)DrawBush(dc,c,x,y,.18,.96,h,d);
+    }
+    private static void Lobby(DrawingContext dc,IsoCamera c,int x,int y,double a,double e,double f,double d)
+    {
+        var blue=Lit(C(48,85,101),d);var trim=Lit(C(180,188,171),d);
+        double mid=(a+e)/2,w=Math.Min(.25,(e-a)*.38);
+        FaceRect(dc,c,x,y,false,f,mid-w/2,mid+w/2,1.8,13.8,blue,trim,.9);
+        Line(dc,P(c,x,y,mid,f,2),P(c,x,y,mid,f,13.7),trim,.85*c.Zoom);
+    }
+    private static void MasonryPilasters(DrawingContext dc,IsoCamera c,int x,int y,double a,double b,double e,double f,double lo,double hi,double d)
+    {
+        var stone=Lit(C(209,194,167),d);
+        for(int i=0;i<3;i++)
+        {
+            double q=a+.025+(e-a-.05)*i/2;Line(dc,P(c,x,y,q,f,lo),P(c,x,y,q,f,hi),stone,1.6*c.Zoom);
+            q=b+.025+(f-b-.05)*i/2;Line(dc,P(c,x,y,e,q,lo),P(c,x,y,e,q,hi),Mul(stone,.83),1.45*c.Zoom);
+        }
+    }
+    private static void OfficePlant(DrawingContext dc,IsoCamera c,int x,int y,double u,double v,double z,double d)
+    {
+        var col=Lit(C(116,127,126),d);
+        Box(dc,c,x,y,u,v,u+.18,v+.17,z,z+5.1,col);
+        for(int i=0;i<3;i++){double q=u+.03+i*.05;Line(dc,P(c,x,y,q,v+.02,z+5.2),P(c,x,y,q,v+.145,z+5.2),Mul(col,.66),.7*c.Zoom);}
+    }
+    private static void Antenna(DrawingContext dc,IsoCamera c,int x,int y,double u,double v,double lo,double hi,double d)
+    {
+        Line(dc,P(c,x,y,u,v,lo),P(c,x,y,u,v,hi),Lit(C(180,188,171),d),.9*c.Zoom);
+        Ellipse(dc,P(c,x,y,u,v,hi),.75*c.Zoom,.75*c.Zoom,C(231,100,78));
+    }
+    private static void ClockFace(DrawingContext dc,IsoCamera c,int x,int y,double u,double v,double z,double d)
+    {
+        var p=P(c,x,y,u,v,z);var dial=Lit(C(232,222,193),d);
+        Ellipse(dc,p,3.4*c.Zoom,3.8*c.Zoom,dial,Lit(C(88,100,97),d),.65*c.Zoom);
+        Line(dc,p,p+new Vector(.35*c.Zoom,-2.1*c.Zoom),Lit(C(75,86,86),d),.65*c.Zoom);
+        Line(dc,p,p+new Vector(1.7*c.Zoom,1.05*c.Zoom),Lit(C(75,86,86),d),.65*c.Zoom);
     }
 
-    private static void DrawPark(DrawingContext dc,IsoCamera c,int x,int y,int h,double d)
+    private static void DrawPark(DrawingContext dc,IsoCamera c,int x,int y,int variant,int h,double d)
     {
-        DrawTree(dc,c,x,y,.23,.18,15+Pick(h,8),h,d);
-        DrawTree(dc,c,x,y,.80,.24,12+Pick(h/8,5),h+9,d);
-        if(Pick(h,2)==0)DrawTree(dc,c,x,y,.22,.77,12+Pick(h/19,4),h+19,d);
-        else DrawBush(dc,c,x,y,.21,.76,h,d);
-        DrawBench(dc,c,x,y,.61,.77,d);
-        if(Pick(h,5)==0)StreetLamp(dc,c,x,y,.60,.59,d);
-        if(Pick(h,4)==1)
+        switch(Pick(variant,4))
         {
-            var flowers=Lit(C(218,145,116),d);
-            Ellipse(dc,P(c,x,y,.82,.81,2),2*c.Zoom,1.2*c.Zoom,flowers);
-            Ellipse(dc,P(c,x,y,.72,.84,2),2*c.Zoom,1.2*c.Zoom,Lit(C(224,196,112),d));
+            case 0:
+                DrawTree(dc,c,x,y,.23,.18,15+Pick(h,8),h,d);
+                DrawTree(dc,c,x,y,.80,.24,12+Pick(h/8,5),h+9,d);
+                DrawBench(dc,c,x,y,.61,.77,d);DrawBush(dc,c,x,y,.21,.76,h,d);break;
+            case 1:
+                DrawTree(dc,c,x,y,.19,.18,19,h,d);
+                DrawBush(dc,c,x,y,.75,.22,h+9,d);Pond(dc,c,x,y,.55,.55,d,false);
+                DrawBench(dc,c,x,y,.74,.81,d);break;
+            case 2:
+                for(int i=0;i<3;i++)
+                {
+                    double u=.2+.30*i;
+                    Box(dc,c,x,y,u-.11,.14,u+.11,.34,0,1.9,Lit(C(128,142,107),d),Lit(C(78,117,84),d));
+                    for(int j=0;j<3;j++)Ellipse(dc,P(c,x,y,u-.05+.05*j,.25,3),1.7*c.Zoom,1.15*c.Zoom,Lit(j%2==0?C(218,145,116):C(225,200,112),d));
+                }
+                DrawTree(dc,c,x,y,.20,.77,14,h,d);DrawBench(dc,c,x,y,.69,.75,d);break;
+            case 3:
+                DrawTree(dc,c,x,y,.19,.17,18,h,d);
+                Porch(dc,c,x,y,.32,.70,.40,.81,13.8,Lit(C(209,193,161),d),Lit(C(100,136,127),d));
+                DrawBush(dc,c,x,y,.82,.83,h,d);break;
         }
+        if(variant>=4)StreetLamp(dc,c,x,y,.68,.11,d);
     }
-    private static void DrawPlaza(DrawingContext dc,IsoCamera c,int x,int y,int h,double d)
+    private static void DrawPlaza(DrawingContext dc,IsoCamera c,int x,int y,int variant,int h,double d)
     {
-        if(Pick(h,4)==0)
+        switch(Pick(variant,4))
         {
-            // Low masonry rim and a luminous reflective fountain bowl.
-            var l=P(c,x,y,.50,.50,0);
-            Ellipse(dc,l,12*c.Zoom,6.3*c.Zoom,C(28,45,51,55));
-            Ellipse(dc,P(c,x,y,.50,.50,2),11.5*c.Zoom,6*c.Zoom,Lit(C(143,152,146),d),Lit(C(89,112,118),d),.5*c.Zoom);
-            Ellipse(dc,P(c,x,y,.50,.50,3),9*c.Zoom,4.7*c.Zoom,Lit(C(66,144,157),d),Lit(C(172,205,193),d),.7*c.Zoom);
-            Ellipse(dc,P(c,x,y,.50,.50,3),5.7*c.Zoom,2.7*c.Zoom,Lit(C(91,167,170),d));
-            Line(dc,P(c,x,y,.50,.50,3),P(c,x,y,.50,.50,13),C(171,217,224,210),1.0*c.Zoom);
-            Ellipse(dc,P(c,x,y,.50,.50,13),1.2*c.Zoom,1.7*c.Zoom,C(214,237,230,200));
+            case 0: Pond(dc,c,x,y,.50,.50,d,true);break;
+            case 1:
+                Box(dc,c,x,y,.10,.10,.31,.34,0,3,Lit(C(143,151,135),d),Lit(C(84,108,87),d));
+                DrawTree(dc,c,x,y,.20,.22,17,h,d);
+                DrawBench(dc,c,x,y,.54,.72,d);StreetLamp(dc,c,x,y,.80,.22,d);break;
+            case 2:
+                CafeSet(dc,c,x,y,.30,.34,d);CafeSet(dc,c,x,y,.72,.69,d);
+                Planter(dc,c,x,y,.11,.75,0,d);Planter(dc,c,x,y,.72,.12,0,d);
+                break;
+            case 3:
+                Box(dc,c,x,y,.34,.34,.66,.66,0,4,Lit(C(154,164,158),d));
+                Box(dc,c,x,y,.43,.43,.57,.57,4,12,Lit(C(140,155,147),d));
+                Ellipse(dc,P(c,x,y,.50,.50,16),3.3*c.Zoom,4.6*c.Zoom,Lit(C(123,160,150),d));
+                DrawBench(dc,c,x,y,.74,.83,d);break;
         }
-        else
-        {
-            Box(dc,c,x,y,.09,.10,.31,.34,0,3,Lit(C(143,151,135),d),Lit(C(84,108,87),d));
-            DrawTree(dc,c,x,y,.20,.22,15+Pick(h,4),h,d);
-            DrawBench(dc,c,x,y,.54,.72,d);
-            if(Pick(h,3)==0)StreetLamp(dc,c,x,y,.80,.22,d);
-        }
+        if(variant>=4)StreetLamp(dc,c,x,y,.90,.10,d);
     }
+    private static void Pond(DrawingContext dc,IsoCamera c,int x,int y,double u,double v,double d,bool fountain)
+    {
+        var z=c.Zoom;
+        Ellipse(dc,P(c,x,y,u,v,0),12*z,6.3*z,C(28,45,51,55));
+        Ellipse(dc,P(c,x,y,u,v,2),11.5*z,6*z,Lit(C(143,152,146),d),Lit(C(89,112,118),d),.5*z);
+        Ellipse(dc,P(c,x,y,u,v,3),9*z,4.7*z,Lit(C(66,144,157),d),Lit(C(172,205,193),d),.7*z);
+        Ellipse(dc,P(c,x,y,u,v,3),5.7*z,2.7*z,Lit(C(91,167,170),d));
+        if(fountain){Line(dc,P(c,x,y,u,v,3),P(c,x,y,u,v,13),C(171,217,224,210),1*z);Ellipse(dc,P(c,x,y,u,v,13),1.2*z,1.7*z,C(214,237,230,200));}
+    }
+
     private static void DrawBench(DrawingContext dc,IsoCamera c,int x,int y,double u,double v,double d)
     {
         var wood=Lit(C(170,116,76),d);var iron=Lit(C(71,92,93),d);
