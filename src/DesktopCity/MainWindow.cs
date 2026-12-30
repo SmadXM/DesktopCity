@@ -54,6 +54,7 @@ public sealed class MainWindow : Window
     private readonly Stopwatch _clock = new();
     private readonly Dictionary<TileKind, Button> _tools = new();
     private readonly Dictionary<double, Button> _speeds = new();
+    private readonly Dictionary<string,Button> _weatherModes=new(StringComparer.Ordinal);
     private readonly Style _buttonStyle;
     private TextBlock _timeLabel = null!, _weatherLabel = null!, _populationLabel = null!,
         _trafficLabel = null!, _pedestriansLabel = null!, _selectionTitle = null!,
@@ -65,13 +66,13 @@ public sealed class MainWindow : Window
     private Border _selectionPreview = null!;
     private Image _selectionImage = null!;
     private TextBlock _styleName = null!;
-    private (int X, int Y, int Revision, int Light)? _thumbnailKey;
+    private (int X, int Y, int Revision, int Light, string Weather)? _thumbnailKey;
     private bool _syncing, _dirty, _started;
     private int _lastRevision;
     private double _hudElapsed;
 
     public MainWindow(bool preview = false, bool previewEditor = false, string? previewLayout=null,
-        bool previewProfiles=false, string profileId="legacy", CitySettings? initialSettings=null)
+        bool previewProfiles=false, string profileId="legacy", CitySettings? initialSettings=null, string? previewWeather=null)
     {
         _preview = preview;
         _profileId = preview ? "legacy" : profileId;
@@ -110,7 +111,8 @@ public sealed class MainWindow : Window
         {
             HorizontalAlignment = HorizontalAlignment.Stretch,
             VerticalAlignment = VerticalAlignment.Stretch,
-            Zoom = double.IsFinite(saved.Zoom) ? Math.Clamp(saved.Zoom, 0.6, 2) : 1
+            Zoom = double.IsFinite(saved.Zoom) ? Math.Clamp(saved.Zoom, 0.6, 2) : 1,
+            Weather = NormalizeWeather(preview?previewWeather:saved.Weather)
         };
         _lastRevision = _world.Revision;
         _buttonStyle = MakeButtonStyle();
@@ -425,6 +427,8 @@ public sealed class MainWindow : Window
         controls.Children.Add(player);
 
         var clock = new Grid { Margin = new Thickness(13, 0, 13, 0), VerticalAlignment = VerticalAlignment.Center };
+        clock.RowDefinitions.Add(new RowDefinition { Height=GridLength.Auto });
+        clock.RowDefinitions.Add(new RowDefinition { Height=GridLength.Auto });
         clock.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         clock.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         clock.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -461,6 +465,20 @@ public sealed class MainWindow : Window
         night.Padding = new Thickness(8, 6, 8, 6);
         Grid.SetColumn(night, 3);
         clock.Children.Add(night);
+        // Deliberately subtle, independent weather selector under the day/night strip.
+        var weather=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,
+            Margin=new Thickness(0,5,0,0)};
+        var caption=Label("ПОГОДА",10,Muted,FontWeights.SemiBold);
+        caption.VerticalAlignment=VerticalAlignment.Center;caption.Margin=new Thickness(0,0,8,0);weather.Children.Add(caption);
+        foreach(var choice in new[]{(Id:"clear",Title:"Ясно"),(Id:"rain",Title:"Дождь"),(Id:"snow",Title:"Снег")})
+        {
+            string id=choice.Id;
+            var mode=ActionButton(choice.Title,()=>SetWeather(id),$"Погода города: {choice.Title.ToLowerInvariant()}");
+            mode.FontSize=10.5;mode.MinHeight=22;mode.Padding=new Thickness(8,3,8,3);
+            mode.Margin=new Thickness(2,0,0,0);mode.MinWidth=45;
+            AutomationProperties.SetName(mode,$"Погода: {choice.Title}");_weatherModes[id]=mode;weather.Children.Add(mode);
+        }
+        Grid.SetRow(weather,1);Grid.SetColumn(weather,0);Grid.SetColumnSpan(weather,4);clock.Children.Add(weather);
         Grid.SetColumn(clock, 1);
         controls.Children.Add(clock);
 
@@ -596,6 +614,16 @@ public sealed class MainWindow : Window
         MarkChanged(_sim.Paused ? "Город на паузе" : "Город ожил");
     }
 
+    private static string NormalizeWeather(string? value)=>value is "rain" or "snow"?value:"clear";
+    private static string WeatherName(string value)=>value switch{"rain"=>"Дождь","snow"=>"Снег",_=>"Ясно"};
+    private void SetWeather(string weather)
+    {
+        weather=NormalizeWeather(weather);
+        if(string.Equals(_view.Weather,weather,StringComparison.Ordinal))return;
+        _view.Weather=weather;
+        MarkChanged($"Погода города: {WeatherName(weather).ToLowerInvariant()}");
+    }
+
     private void SetHour(double value)
     {
         _sim.RealTime = false;
@@ -658,7 +686,9 @@ public sealed class MainWindow : Window
             double hour = double.IsFinite(_sim.Hour) ? ((_sim.Hour % 24 + 24) % 24) : 0;
             int minutes = Math.Clamp((int)(hour * 60), 0, 1439);
             _timeLabel.Text = $"{minutes / 60:00}:{minutes % 60:00}";
-            _weatherLabel.Text = $"{DayPhase(hour)}  ·  {(_sim.RealTime ? "местное время" : "время города")}";
+            _weatherLabel.Text = $"{DayPhase(hour)} · {WeatherName(_view.Weather).ToLowerInvariant()}";
+            _weatherLabel.ToolTip=_sim.RealTime?"Местное время":"Время города";
+            foreach(var pair in _weatherModes)SetActive(pair.Value,pair.Key==_view.Weather);
             _populationLabel.Text = _sim.Population.ToString("N0");
             _trafficLabel.Text = _sim.TrafficCount.ToString();
             _pedestriansLabel.Text = _sim.PedestrianCount.ToString();
@@ -722,14 +752,14 @@ public sealed class MainWindow : Window
         double hour = double.IsFinite(_sim.Hour) ? ((_sim.Hour % 24 + 24) % 24) : 12;
         // Match CityArt's own quantized daylight; redraw only for actual light/model changes.
         int light = (int)Math.Round((1 + Math.Cos((hour - 12) * Math.PI / 12)) * 12);
-        var key = (x, y, _world.Revision, light);
+        var key = (x, y, _world.Revision, light, _view.Weather);
         if (_thumbnailKey == key && _selectionImage.Source != null) return;
         var drawing = new DrawingGroup();
         using (var dc = drawing.Open())
         {
             var camera = new IsoCamera(64 - (x - y) * 32, 148 - (x + y) * 16, 1);
-            CityArt.DrawGround(dc, _world, camera, x, y, hour);
-            CityArt.DrawObjects(dc, _world, camera, x, y, hour, false);
+            CityArt.DrawGround(dc, _world, camera, x, y, hour, _view.Weather);
+            CityArt.DrawObjects(dc, _world, camera, x, y, hour, false, _view.Weather);
         }
         drawing.Freeze();
         var image = new DrawingImage(drawing);
@@ -765,7 +795,7 @@ public sealed class MainWindow : Window
             // may create a new pack. Export the live world, not a loaded save.
             if (dialog.ShowDialog(this) != true) return;
             _exportButton.Content = "Экспорт…";
-            string path = WallpaperExporter.ExportPack(_world, dialog.FolderName);
+            string path = WallpaperExporter.ExportPack(_world, dialog.FolderName, _view.Weather);
             SetStatus($"Обои экспортированы: {path}");
             const string importHint = "В Wallpaper Engine открой Редактор обоев → Создать обои и выбери index.html из этой папки. Применить можно вручную после предпросмотра.";
             _status.ToolTip = path + "\n" + importHint;
@@ -793,7 +823,7 @@ public sealed class MainWindow : Window
         {
             var settings = new CitySettings
             {
-                Seed = _world.Seed, Layout=_world.Layout, Name=_cityName,
+                Seed = _world.Seed, Layout=_world.Layout, Name=_cityName, Weather=_view.Weather,
                 Hour = (_sim.Hour % 24 + 24) % 24,
                 RealTime = _sim.RealTime,
                 Paused = _sim.Paused,
@@ -1111,4 +1141,3 @@ public sealed class MainWindow : Window
         return brush;
     }
 }
-

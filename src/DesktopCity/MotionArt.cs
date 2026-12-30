@@ -29,10 +29,10 @@ public static class MotionArt
     private static readonly ConcurrentDictionary<int, Brush> Backdrops = new();
     private static readonly ConcurrentDictionary<int, Brush> Vignettes = new();
 
-    public static void DrawBackdrop(DrawingContext dc, Rect viewport, double hour)
+    public static void DrawBackdrop(DrawingContext dc, Rect viewport, double hour, string weather = "clear")
     {
         if (viewport.IsEmpty || viewport.Width <= 0 || viewport.Height <= 0) return;
-        var bucket = HourBucket(hour);
+        var bucket = HourBucket(hour) + 96 * WeatherKind(weather);
         dc.DrawRectangle(Backdrops.GetOrAdd(bucket, BuildBackdrop), null, viewport);
     }
 
@@ -218,9 +218,79 @@ public static class MotionArt
             new Point(head.X - .16 * z, head.Y - .59 * z), 1.15 * z, .62 * z);
     }
 
+    /// <summary>Light precipitation in screen space; the city geometry and
+    /// palette remain visible. Seeded particles are continuous in elapsed time,
+    /// with a bounded count and small frozen pen/brush palette.</summary>
+    public static void DrawWeather(DrawingContext dc, Rect viewport, double hour, string weather, double seconds)
+    {
+        var kind = WeatherKind(weather);
+        if (kind == 0 || viewport.IsEmpty || !double.IsFinite(viewport.Width) ||
+            !double.IsFinite(viewport.Height) || viewport.Width <= 0 || viewport.Height <= 0) return;
+        if (!double.IsFinite(seconds)) seconds = 0;
+        seconds = Math.Clamp(seconds, 0, 10000000);
+        var width = viewport.Width;
+        var height = viewport.Height;
+        var day = Daylight(hour);
+        var scale = Math.Clamp(height / 900, .65, 1.45);
+        var area = width * height;
+        var count = kind == 1 ? (int)Math.Clamp(area / 12500, 25, 180)
+                              : (int)Math.Clamp(area / 18000, 18, 140);
+        for (var i = 0; i < count; i++)
+        {
+            var depth = i % 3;
+            var u = Unit(i, 1);
+            var v = Unit(i, 2);
+            var speed = Unit(i, 3);
+            var phase = Unit(i, 4) * Math.PI * 2;
+            if (kind == 1)
+            {
+                var fall = (105 + 59 * depth + 62 * speed) * scale;
+                var drift = (-.19 * fall);
+                var length = (5 + 2.8 * depth + 3.2 * Unit(i, 5)) * scale;
+                var x = viewport.X + Wrap(u * width + drift * seconds, width + 24) - 12;
+                var y = viewport.Y + Wrap(v * height + fall * seconds, height + 32) - 16;
+                var alpha = (byte)Math.Round((24 + 14 * depth) * (.85 + .15 * (1 - day)));
+                var pen = Pn(Color.FromArgb(alpha, 196, 224, 239), (.42 + .17 * depth) * scale);
+                dc.DrawLine(pen, new Point(x, y), new Point(x - length * .19, y + length));
+            }
+            else
+            {
+                var fall = (13 + depth * 10 + 11 * speed) * scale;
+                var drift = (5 + depth * 3) * scale;
+                var wobble = Math.Sin(seconds * (.7 + speed * .7) + phase) * (4 + 3 * depth) * scale;
+                var x = viewport.X + Wrap(u * width + drift * seconds + wobble, width + 20) - 10;
+                var y = viewport.Y + Wrap(v * height + fall * seconds, height + 20) - 10;
+                var radius = (.55 + .36 * depth + Unit(i, 5) * .5) * scale;
+                var alpha = (byte)Math.Round((44 + 21 * depth) * (1 - .25 * day));
+                dc.DrawEllipse(B(Color.FromArgb(alpha, 239, 247, 252)), null, new Point(x, y), radius, radius);
+            }
+        }
+    }
+
+    private static int WeatherKind(string? weather) =>
+        string.Equals(weather, "rain", StringComparison.OrdinalIgnoreCase) ? 1 :
+        string.Equals(weather, "snow", StringComparison.OrdinalIgnoreCase) ? 2 : 0;
+
+    private static double Wrap(double value, double period)
+        => value - Math.Floor(value / period) * period;
+
+    // Arithmetic hash instead of mutable RNG; resizing or skipped frames do
+    // not reseed the field or accumulate unbounded particle state.
+    private static double Unit(int index, int salt)
+    {
+        unchecked
+        {
+            uint n = (uint)(index + 1) * 0x9E3779B9u + (uint)salt * 0x85EBCA6Bu;
+            n ^= n >> 16; n *= 0x7FEB352Du;
+            n ^= n >> 15; n *= 0x846CA68Bu;
+            n ^= n >> 16;
+            return (n & 0x00FFFFFFu) / 16777216.0;
+        }
+    }
     private static Brush BuildBackdrop(int bucket)
     {
-        var h = bucket / 4.0;
+        var weather = bucket / 96;
+        var h = (bucket % 96) / 4.0;
         var d = Daylight(h);
         var t = Twilight(h);
         // Ink blue at night, misty desaturated teal at midday, with a warm
@@ -231,6 +301,19 @@ public static class MotionArt
         top = Mix(top, C(0x566785), t * .30);
         middle = Mix(middle, C(0xa48083), t * .37);
         bottom = Mix(bottom, C(0xc7a480), t * .43);
+        // The weather changes the backdrop only, preserving the city palette.
+        if (weather == 1)
+        {
+            top = Mix(top, Mix(C(0x18263a), C(0x6d8591), d), .68);
+            middle = Mix(middle, Mix(C(0x304350), C(0x95acb2), d), .68);
+            bottom = Mix(bottom, Mix(C(0x53646d), C(0xb9c6c6), d), .60);
+        }
+        else if (weather == 2)
+        {
+            top = Mix(top, Mix(C(0x28364c), C(0xa2b4c3), d), .72);
+            middle = Mix(middle, Mix(C(0x47586d), C(0xc5d0d5), d), .70);
+            bottom = Mix(bottom, Mix(C(0x697d90), C(0xe4e5e0), d), .67);
+        }
         var brush = new LinearGradientBrush(new GradientStopCollection
         {
             new(top, 0), new(middle, .54), new(bottom, 1)

@@ -16,6 +16,8 @@ public sealed class CitySettings
     public string Name { get; set; } = "Первый город";
     public int Seed { get; set; } = 42;
     public double Hour { get; set; } = 18.5;
+    [JsonConverter(typeof(SettingsStore.WeatherJsonConverter))]
+    public string Weather { get; set; } = "clear";
     public bool RealTime { get; set; }
     public bool Paused { get; set; }
     public double Speed { get; set; } = 1;
@@ -266,6 +268,7 @@ public static class SettingsStore
         Name = settings.Name,
         Seed = settings.Seed,
         Hour = settings.Hour,
+        Weather = NormalizeWeather(settings.Weather),
         RealTime = settings.RealTime,
         Paused = settings.Paused,
         Speed = settings.Speed,
@@ -464,6 +467,7 @@ public static class SettingsStore
             return false;
 
         settings.Name = name;
+        settings.Weather = NormalizeWeather(settings.Weather);
         // A null snapshot is a legitimate freshly generated city; loaded snapshots
         // retain the original value-shape checks, plus exact topology for named cities.
         if (settings.Tiles is null) return true;
@@ -471,6 +475,27 @@ public static class SettingsStore
         foreach (var tile in settings.Tiles)
             if (!IsValidTile(tile)) return false;
         return !requireTopology || new CityWorld(settings.Seed, settings.Layout).TryRestoreTiles(settings.Tiles);
+    }
+
+    private static string NormalizeWeather(string? value)
+        => value is "clear" or "rain" or "snow" ? value : "clear";
+
+    // Optional presentation preference: malformed weather must not invalidate
+    // a city snapshot or alter its immutable layout/seed identity.
+    public sealed class WeatherJsonConverter : JsonConverter<string>
+    {
+        public override bool HandleNull => true;
+
+        public override string Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            if (reader.TokenType == JsonTokenType.String)
+                return NormalizeWeather(reader.GetString());
+            reader.Skip();
+            return "clear";
+        }
+
+        public override void Write(Utf8JsonWriter writer, string value, JsonSerializerOptions options)
+            => writer.WriteStringValue(NormalizeWeather(value));
     }
 
     private static bool TryNormalizeName(string? raw, out string name)

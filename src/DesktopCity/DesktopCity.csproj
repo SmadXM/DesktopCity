@@ -7,14 +7,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>DesktopCity</AssemblyName>
     <RootNamespace>DesktopCity</RootNamespace>
-    <Version>0.1.5</Version>
+    <Version>0.1.6</Version>
   </PropertyGroup>
   <ItemGroup>
     <None Include="..\..\WallpaperTemplate\index.html;..\..\WallpaperTemplate\city.js" Link="WallpaperTemplate\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
-
-
-
-
-

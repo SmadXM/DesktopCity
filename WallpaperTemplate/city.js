@@ -14,6 +14,7 @@
   let artBucket = -1, mixedGround = null, mixedObjects = null;
   let groundScratch = null, objectScratch = null;
   let currentHour = 18.5;
+  let weatherClock = 0, weatherParticles = [];
   // Explicit local file preview only. Normal Wallpaper Engine runs without
   // a query string and continue following the actual system clock/properties.
   const previewHour = (() => {
@@ -33,6 +34,12 @@
   const DAY = [0x92acb2,0xb8c9bc,0xdacdb2];
   const NIGHT = [0x101c32,0x25354b,0x354151];
   const WARM = [0x566785,0xa48083,0xc7a480];
+  const WEATHER_SKY = {
+    rain: {day:[0x738a9a,0x899ca1,0x9da9aa],night:[0x101b2c,0x243447,0x384556],warm:[0x506178,0x76828d,0x9d8e8b]},
+    snow: {day:[0x94a9bb,0xb7c9d1,0xdbe0df],night:[0x14203b,0x2a3b54,0x465568],warm:[0x687a9b,0xa592a3,0xc7b5b3]}
+  };
+  const normalizeWeather = value => value === "rain" || value === "snow" ? value : "clear";
+  const wrap01 = value => value - Math.floor(value);
 
   function readProp(props, names) {
     for (const name of names) {
@@ -108,9 +115,15 @@
 
   function drawBackdrop(hour) {
     const d = daylight(hour), t = twilight(hour);
+    // Native exports provide the weather-wet/snow-covered static surfaces.
+    // The local sky color complements them; old packs keep the original palette.
+    const palette = loaded && WEATHER_SKY[loaded.world.weather];
+    const night = palette ? palette.night : NIGHT;
+    const day = palette ? palette.day : DAY;
+    const warm = palette ? palette.warm : WARM;
     const gradient = ctx.createLinearGradient(0,0,viewW*.35,viewH);
     [0,.54,1].forEach((stop,i) => {
-      const col = mix(mix(color(NIGHT[i]), color(DAY[i]), d), color(WARM[i]),
+      const col = mix(mix(color(night[i]), color(day[i]), d), color(warm[i]),
         t * [.30,.37,.43][i]);
       gradient.addColorStop(stop, rgb(col));
     });
@@ -214,7 +227,7 @@
       world.tiles.some(t => !t || !kinds.has(t.kind) || !Number.isInteger(t.level) ||
         t.level < 1 || t.level > 4 || !Number.isInteger(t.variant) || t.variant < 0 || t.variant > 7))
       throw new Error("Некорректные клетки карты");
-    return world;
+    return {...world,weather:normalizeWeather(world.weather)};
   }
   function validateImage(img,w,h,name) {
     if (img.naturalWidth!==w || img.naturalHeight!==h)
@@ -240,6 +253,8 @@
       loaded={world,gd,gn,od,on,order,
         buckets:Array.from({length:world.tiles.length},()=>[])};
       movers=new CityMotion(world,currentHour);
+      weatherClock=0;
+      weatherParticles=makeWeatherParticles(world);
       sizeCanvas();
       initialReady=true; status.hidden=true; refresh();
     } catch(e) { showError(e && e.message ? e.message : String(e)); }
@@ -305,6 +320,57 @@
         p.x-w.anchorX,p.y-w.anchorY,w.cellWidth,w.cellHeight);
       for(const a of list) if(!park || a.x+a.y >= x+y+.78) drawAgent(a,d);
     }
+    drawWeather(d);
+  }
+
+  // Fixed, seeded pools stay stable across resizes. Weather time advances
+  // only with the bounded simulation delta, so host/user pause still works.
+  // Particles are tiny separated paths; the real exported city remains visible.
+  function makeWeatherParticles(world) {
+    if(world.weather==="clear") return [];
+    const rain=world.weather==="rain";
+    let state=(Math.imul(Math.trunc(world.seed),0x9e3779b9)^(rain?0x5241494e:0x534e4f57))>>>0;
+    if(!state) state=0x6d2b79f5;
+    const random=()=>{state^=state<<13;state^=state>>>17;state^=state<<5;return(state>>>0)/4294967296;};
+    return Array.from({length:rain?84:60},(_,i)=>({
+      x:random(),y:random(),group:i%3,
+      speed:rain?.28+random()*.24:.028+random()*.038,
+      size:rain?9+random()*11:.65+random()*1.05,
+      drift:rain?.04+random()*.045:.006+random()*.012,
+      phase:random()*Math.PI*2,sway:.65+random()*.8
+    }));
+  }
+  function drawWeather(day) {
+    if(!weatherParticles.length || !loaded || loaded.world.weather==="clear")return;
+    const rain=loaded.world.weather==="rain";
+    const scale=clamp(Math.min(viewW,viewH)/740,.70,1.50);
+    const tint=rain?mix([196,216,232],[104,132,147],day*.72):mix([218,231,247],[250,252,255],day);
+    ctx.save();
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+    ctx.lineCap="round";
+    for(let group=0;group<3;group++) {
+      ctx.beginPath();
+      for(const p of weatherParticles) {
+        if(p.group!==group)continue;
+        let x=wrap01(p.x+weatherClock*p.drift+(rain?0:Math.sin(weatherClock*p.sway+p.phase)*.009))*viewW;
+        let y=wrap01(p.y+weatherClock*p.speed)*viewH;
+        const size=p.size*scale;
+        if(rain){
+          ctx.moveTo(x,y);ctx.lineTo(x-size*.23,y-size);
+        }else{
+          ctx.moveTo(x+size,y);ctx.arc(x,y,size,0,Math.PI*2);
+        }
+      }
+      if(rain){
+        ctx.lineWidth=(.56+group*.12)*scale;
+        ctx.strokeStyle=rgb(tint,.16+group*.055+(1-day)*.055);
+        ctx.stroke();
+      }else{
+        ctx.fillStyle=rgb(tint,.35+group*.10+(1-day)*.08);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
   }
   function stop() { if(frameId) cancelAnimationFrame(frameId); frameId=0;lastFrame=0; }
   function shouldRun() { return initialReady && !errorState && !document.hidden && !pausedByHost && !settings.paused; }
@@ -322,7 +388,9 @@
     if(elapsed+0.25>=interval) {
       // Limiting delta independently of fps prevents catch-up jumps after a
       // long desktop pause or system resume.
-      movers.step(Math.min(.15,Math.max(0,elapsed/1000)),getHour());
+      const dt=Math.min(.15,Math.max(0,elapsed/1000));
+      movers.step(dt,getHour());
+      if(weatherParticles.length)weatherClock+=dt;
       lastFrame=now;draw();
     }
     if(shouldRun()) frameId=requestAnimationFrame(tick);

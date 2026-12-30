@@ -6,13 +6,13 @@ A cozy living isometric city-builder for Windows. Build and improve a little nei
 
 ![Night wallpaper](docs/screenshots/city-night.png)
 
-## Build and run (v0.1.5)
+## Build and run (v0.1.6)
 
 Requires the .NET 10 SDK with Windows desktop support. No third-party NuGet packages.
 
 ```powershell
-dotnet build src/DesktopCity/DesktopCity.csproj -c Release -o releases/0.1.5
-.\PLAY_DESKTOP_CITY_0.1.5.cmd
+dotnet build src/DesktopCity/DesktopCity.csproj -c Release -o releases/0.1.6
+.\PLAY_DESKTOP_CITY_0.1.6.cmd
 ```
 
 Left click selects/builds, right drag pans, wheel zooms; Space pauses, Ctrl+S saves. Local time or manual time, traffic and pedestrian activity follow the daily rhythm. Settings are local to the app.
@@ -37,3 +37,11 @@ Choose **Мои города** to create and open a named local city with its ow
 ![Three districts](docs/screenshots/districts.png)
 
 ![City chooser](docs/screenshots/city-chooser.png)
+
+## Weather moods
+
+Choose clear, rain or snow independently of time of day. Rain uses wet asphalt and restrained reflections; snow changes actual ground, roof, foliage and path artwork. Lightweight animated precipitation is rendered on top without covering the city's details. Weather is saved separately for each city and sent to the local wallpaper pack on explicit export. It is an artistic preset, not a live weather forecast. The original clear mode remains the default.
+
+![Weather moods](docs/screenshots/weather-gallery.png)
+
+![Winter wallpaper](docs/screenshots/wallpaper-snow.png)

@@ -11,7 +11,10 @@ public sealed class CityView : FrameworkElement
     private Point _dragPan;
     private DrawingGroup? _ground;
     private DrawingGroup?[]? _objects;
-    private (int revision, double light, double ox, double oy, double zoom, double w, double h) _cacheKey;
+    private (int revision, double light, double ox, double oy, double zoom, double w, double h, string weather) _cacheKey;
+    private string _weather="clear";
+    private readonly System.Diagnostics.Stopwatch _weatherClock=System.Diagnostics.Stopwatch.StartNew();
+    public string Weather { get=>_weather; set { string next=value is "rain" or "snow" ? value : "clear"; if(next==_weather)return; _weather=next;InvalidateVisual(); } }
     public CityWorld World { get; }
     public CitySimulation Simulation { get; }
     public TileKind? BuildMode { get; set; }
@@ -39,9 +42,9 @@ public sealed class CityView : FrameworkElement
         var ground=new DrawingGroup();
         using(var dc=ground.Open())
         {
-            MotionArt.DrawBackdrop(dc,vp,hour);
+            MotionArt.DrawBackdrop(dc,vp,hour,_weather);
             for(var y=0;y<World.Height;y++)
-                for(var x=0;x<World.Width;x++) CityArt.DrawGround(dc,World,camera,x,y,hour);
+                for(var x=0;x<World.Width;x++) CityArt.DrawGround(dc,World,camera,x,y,hour,_weather);
         }
         if(ground.CanFreeze)ground.Freeze();
         _ground=ground;
@@ -49,7 +52,7 @@ public sealed class CityView : FrameworkElement
         for(var y=0;y<World.Height;y++)for(var x=0;x<World.Width;x++)
         {
             var obj=new DrawingGroup();
-            using(var dc=obj.Open())CityArt.DrawObjects(dc,World,camera,x,y,hour,false);
+            using(var dc=obj.Open())CityArt.DrawObjects(dc,World,camera,x,y,hour,false,_weather);
             if(obj.CanFreeze)obj.Freeze();
             _objects[y*World.Width+x]=obj;
         }
@@ -63,7 +66,7 @@ public sealed class CityView : FrameworkElement
         var hour=Simulation.Hour;
         if(!double.IsFinite(hour))hour=18.5;
         var lit=Math.Floor(((hour%24+24)%24)*8)/8;
-        var key=(World.Revision,lit,camera.OriginX,camera.OriginY,camera.Zoom,vp.Width,vp.Height);
+        var key=(World.Revision,lit,camera.OriginX,camera.OriginY,camera.Zoom,vp.Width,vp.Height,_weather);
         if(_ground is null||_cacheKey!=key){Rebuild(camera,vp,lit);_cacheKey=key;}
         dc.DrawDrawing(_ground);
         // Build a small bucket per occupied cell, sorted back-to-front within it.
@@ -97,6 +100,7 @@ public sealed class CityView : FrameworkElement
             g.Freeze();dc.DrawGeometry(new SolidColorBrush(Color.FromArgb(32,151,236,230)),new Pen(new SolidColorBrush(Color.FromRgb(151,236,230)),Math.Max(1,camera.Zoom*1.7)),g);
         }
         MotionArt.DrawAtmosphere(dc,vp,hour);
+        MotionArt.DrawWeather(dc,vp,hour,_weather,_weatherClock.Elapsed.TotalSeconds);
     }
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
     {
@@ -118,4 +122,3 @@ public sealed class CityView : FrameworkElement
     { _dragStart=null;ReleaseMouseCapture();e.Handled=true; }
     protected override void OnLostMouseCapture(MouseEventArgs e) { _dragStart=null; }
 }
-

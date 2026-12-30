@@ -9,8 +9,22 @@ namespace DesktopCity;
 /// vertical screen-pixels, so every detail stays aligned at any camera zoom.</summary>
 public static class CityArt
 {
-    private static readonly Dictionary<Color, SolidColorBrush> Brushes = new();
-    private static readonly Dictionary<(Color, double), Pen> Pens = new();
+    [ThreadStatic] private static Dictionary<Color, SolidColorBrush>? _brushes;
+    private static Dictionary<Color, SolidColorBrush> Brushes => _brushes ??= new();
+    [ThreadStatic] private static Dictionary<(Color, double), Pen>? _pens;
+    private static Dictionary<(Color, double), Pen> Pens => _pens ??= new();
+    private enum WeatherMode { Clear, Rain, Snow }
+    [ThreadStatic] private static WeatherMode _weather;
+    [ThreadStatic] private static double _weatherDay;
+    private static WeatherMode ParseWeather(string weather) => weather switch
+    { "rain" => WeatherMode.Rain, "snow" => WeatherMode.Snow, _ => WeatherMode.Clear };
+    private static Color SurfaceWeather(Color original, double snow = .85, double wet = .23)
+        => _weather switch
+        {
+            WeatherMode.Snow => Blend(original, Lit(C(232,239,235),_weatherDay),snow),
+            WeatherMode.Rain => Blend(original, Lit(C(72,101,110),_weatherDay),wet),
+            _ => original
+        };
     private static readonly Color Ink = C(26,42,52);
     private static readonly Color[] Plaster = { C(229,201,158), C(214,157,127), C(229,222,193), C(172,187,172), C(195,167,151), C(218,190,154) };
     private static readonly Color[] Roofs = { C(131,64,62), C(86,109,117), C(158,90,64), C(92,92,111), C(126,77,69), C(65,92,101) };
@@ -70,12 +84,22 @@ public static class CityArt
         var edge=Mul(col,.62);
         Poly(dc,Mul(col,.79),edge,.5*c.Zoom,P(c,x,y,e,b,lo),P(c,x,y,e,f,lo),P(c,x,y,e,f,hi),P(c,x,y,e,b,hi));
         Poly(dc,Mul(col,.92),edge,.5*c.Zoom,P(c,x,y,a,f,lo),P(c,x,y,e,f,lo),P(c,x,y,e,f,hi),P(c,x,y,a,f,hi));
-        Quad(dc,c,x,y,a,b,e,f,hi,roof??Blend(col,C(244,235,208),.13),edge,.5);
+        var top=roof??Blend(col,C(244,235,208),.13);
+        if(hi>2.5 && e-a>.055 && f-b>.055)top=SurfaceWeather(top,.89,.23);
+        Quad(dc,c,x,y,a,b,e,f,hi,top,edge,.5);
     }
     private static bool Road(CityWorld w,int x,int y) => x>=0&&y>=0&&x<w.Width&&y<w.Height&&w.GetTile(x,y).Kind==TileKind.Road;
     private static bool Water(CityWorld w,int x,int y) => x>=0&&y>=0&&x<w.Width&&y<w.Height&&w.GetTile(x,y).Kind==TileKind.Water;
 
-    public static void DrawGround(DrawingContext dc,CityWorld world,IsoCamera camera,int x,int y,double hour)
+    public static void DrawGround(DrawingContext dc,CityWorld world,IsoCamera camera,int x,int y,double hour,string weather="clear")
+    {
+        var old=_weather; var oldDay=_weatherDay;
+        _weather=ParseWeather(weather); _weatherDay=Day(hour);
+        try { DrawGroundCore(dc,world,camera,x,y,hour); }
+        finally { _weather=old; _weatherDay=oldDay; }
+    }
+
+    private static void DrawGroundCore(DrawingContext dc,CityWorld world,IsoCamera camera,int x,int y,double hour)
     {
         var t=world.GetTile(x,y);
         var d=Day(hour); var h=Hash(x,y,t.Variant+2);
@@ -83,7 +107,7 @@ public static class CityArt
         var grout=Lit(C(66,86,86),d);
         if(t.Kind==TileKind.Water)
         {
-            var water=Lit(Blend(C(60,125,145),C(35,104,126),Pick(h,5)/8.0),d);
+            var water=SurfaceWeather(Lit(Blend(C(60,125,145),C(35,104,126),Pick(h,5)/8.0),d),.18,.36);
             Quad(dc,camera,x,y,0,0,1,1,-1,water);
             // Slender, staggered lines running down the canal; avoid a tile-grid water surface.
             var wave=Blend(water,Lit(C(155,205,202),d),.36);
@@ -94,7 +118,7 @@ public static class CityArt
                 if(Pick(h,3)==0)Line(dc,P(camera,x,y,.50,offset+.17,-.6),P(camera,x,y,.88,offset+.17,-.6),wave,.55*z);
             }
             // Stone quay on genuine adjacent land; no arbitrary checkerboard water border.
-            var quay=Lit(C(158,166,153),d); var dark=Mul(quay,.73);
+            var quay=SurfaceWeather(Lit(C(158,166,153),d),.93,.27); var dark=Mul(quay,.73);
             if(x>0&&!Water(world,x-1,y)) Quad(dc,camera,x,y,0,0,.09,1,1,quay,dark,.45);
             if(x<world.Width-1&&!Water(world,x+1,y)) Quad(dc,camera,x,y,.91,0,1,1,1,quay,dark,.45);
             if(y>0&&!Water(world,x,y-1))Quad(dc,camera,x,y,0,0,1,.09,1,quay,dark,.45);
@@ -108,7 +132,7 @@ public static class CityArt
         }
         if(t.Kind==TileKind.Plaza || t.Kind==TileKind.Shop || t.Kind==TileKind.Office)
         {
-            var stone=Lit(Blend(C(168,173,159),C(184,177,154),Pick(h,5)/5.0),d);
+            var stone=SurfaceWeather(Lit(Blend(C(168,173,159),C(184,177,154),Pick(h,5)/5.0),d),.66,.35);
             Quad(dc,camera,x,y,0,0,1,1,0,stone,grout,.24);
             var fine=Mul(stone,.91);
             for(int i=1;i<4;i++)
@@ -119,17 +143,17 @@ public static class CityArt
             }
             return;
         }
-        var grass=Lit(Blend(C(100,145,111),C(127,157,109),Pick(h,6)/6.0),d);
+        var grass=SurfaceWeather(Lit(Blend(C(100,145,111),C(127,157,109),Pick(h,6)/6.0),d),.94,.37);
         Quad(dc,camera,x,y,0,0,1,1,0,grass,grout,.19);
         if(t.Kind==TileKind.Home)
         {
-            var stone=Lit(C(181,176,154),d);
+            var stone=SurfaceWeather(Lit(C(181,176,154),d),.78,.30);
             Quad(dc,camera,x,y,.08,.08,.92,.92,.7,stone,Mul(stone,.86),.4);
-            Quad(dc,camera,x,y,.16,.16,.84,.84,.85,Lit(C(142,156,128),d));
+            Quad(dc,camera,x,y,.16,.16,.84,.84,.85,SurfaceWeather(Lit(C(142,156,128),d),.89,.32));
         }
         else if(t.Kind==TileKind.Park)
         {
-            var path=Lit(C(205,186,145),d);
+            var path=SurfaceWeather(Lit(C(205,186,145),d),.56,.35);
             Quad(dc,camera,x,y,.40,0,.60,1,.6,path,Mul(path,.88),.35);
             Quad(dc,camera,x,y,0,.43,1,.57,.6,path);
         }
@@ -139,11 +163,21 @@ public static class CityArt
             Ellipse(dc,P(camera,x,y,.27,.68,.4),2.3*z,1*z,tuft);
             Ellipse(dc,P(camera,x,y,.82,.22,.4),1.8*z,.8*z,tuft);
         }
+        if(_weather==WeatherMode.Snow && t.Kind!=TileKind.Home)
+        {
+            // Patchy accumulation remains off the maintained center footpaths.
+            var bank=Lit(C(243,246,240),d);
+            Ellipse(dc,P(camera,x,y,.20,.25,.3),5.2*z,2.1*z,bank);
+            if(Pick(h,3)!=1)Ellipse(dc,P(camera,x,y,.78,.70,.3),4.8*z,2.2*z,bank);
+            if(Pick(h,3)==0)Line(dc,P(camera,x,y,.08,.76,.4),P(camera,x,y,.21,.76,.4),Lit(C(158,181,173),d),.5*z);
+        }
     }
 
     private static void DrawRoad(DrawingContext dc,CityWorld w,IsoCamera c,int x,int y,double d)
     {
-        var curb=Lit(C(163,172,161),d);var asphalt=Lit(C(65,79,88),d);
+        var curb=SurfaceWeather(Lit(C(163,172,161),d),.93,.35);var asphalt=Lit(C(65,79,88),d);
+        if(_weather==WeatherMode.Rain)asphalt=Lit(C(45,65,77),d);
+        else if(_weather==WeatherMode.Snow)asphalt=Lit(C(77,94,102),d);
         var stripe=Lit(C(224,215,179),d);var curbEdge=Mul(curb,.77);
         double z=c.Zoom;
         Quad(dc,c,x,y,0,0,1,1,0,curb,curbEdge,.25);
@@ -154,6 +188,33 @@ public static class CityArt
         if(north)Quad(dc,c,x,y,.16,0,.84,.50,.2,asphalt);
         if(south)Quad(dc,c,x,y,.16,.50,.84,1,.2,asphalt);
         if(!west&&!east&&!north&&!south)Quad(dc,c,x,y,.16,0,.84,1,.2,asphalt);
+        if(_weather==WeatherMode.Rain)
+        {
+            // Bounded asphalt pools, never on a sidewalk or over road paint.
+            int wetHash=Hash(x,y,89);
+            double u=.30+Pick(wetHash,5)*.045,v=.29+Pick(wetHash/7,7)*.055;
+            if(Pick(wetHash,4)!=0)
+            {
+                var p=P(c,x,y,u,v,.24);
+                Ellipse(dc,p,7.2*z,2.15*z,C(106,153,167,54));
+                Ellipse(dc,p+new Vector(-1.3*z,-.45*z),4.3*z,.69*z,C(188,214,220,43));
+            }
+        }
+        else if(_weather==WeatherMode.Snow)
+        {
+            // Thin compacted snow at edges, open dark tire lanes in each connected direction.
+            var slush=Lit(C(178,199,199),d);
+            if(west||east)
+            {
+                Quad(dc,c,x,y,west?0:.18,.165,east?1:.82,.215,.32,slush);
+                Quad(dc,c,x,y,west?0:.18,.785,east?1:.82,.835,.32,slush);
+            }
+            if(north||south)
+            {
+                Quad(dc,c,x,y,.165,north?0:.18,.215,south?1:.82,.32,slush);
+                Quad(dc,c,x,y,.785,north?0:.18,.835,south?1:.82,.32,slush);
+            }
+        }
         int dirs=(west?1:0)+(east?1:0)+(north?1:0)+(south?1:0);
         if((west||east)&&!(north||south))
         {
@@ -185,7 +246,15 @@ public static class CityArt
         if(Pick(Hash(x,y),6)==0)Quad(dc,c,x,y,.88,.68,.97,.83,.5,Mul(asphalt,.65),curbEdge,.35);
     }
 
-    public static void DrawObjects(DrawingContext dc,CityWorld world,IsoCamera camera,int x,int y,double hour,bool selected)
+    public static void DrawObjects(DrawingContext dc,CityWorld world,IsoCamera camera,int x,int y,double hour,bool selected,string weather="clear")
+    {
+        var old=_weather; var oldDay=_weatherDay;
+        _weather=ParseWeather(weather); _weatherDay=Day(hour);
+        try { DrawObjectsCore(dc,world,camera,x,y,hour,selected); }
+        finally { _weather=old; _weatherDay=oldDay; }
+    }
+
+    private static void DrawObjectsCore(DrawingContext dc,CityWorld world,IsoCamera camera,int x,int y,double hour,bool selected)
     {
         var t=world.GetTile(x,y); var d=Day(hour); var h=Hash(x,y,t.Variant+11);
         switch(t.Kind)
@@ -295,7 +364,7 @@ public static class CityArt
     private static void RoofGable(DrawingContext dc,IsoCamera c,int x,int y,double a,double b,double e,double f,
         double z,double pitch,Color roof,Color wall,bool alongX)
     {
-        var edge=Mul(roof,.58);var far=Blend(roof,C(219,180,148),.13);
+        var edge=Mul(roof,.58);roof=SurfaceWeather(roof,.92,.28);var far=Blend(roof,C(219,180,148),_weather==WeatherMode.Snow ? .03 : .13);
         Box(dc,c,x,y,a,b,e,f,z-.65,z+.9,Mul(roof,.72),roof);
         if(alongX)
         {
@@ -304,7 +373,7 @@ public static class CityArt
             Poly(dc,far,edge,.65*c.Zoom,P(c,x,y,a,b,z+.8),P(c,x,y,e,b,z+.8),P(c,x,y,e,m,z+pitch),P(c,x,y,a,m,z+pitch));
             Poly(dc,roof,edge,.65*c.Zoom,P(c,x,y,a,m,z+pitch),P(c,x,y,e,m,z+pitch),P(c,x,y,e,f,z+.8),P(c,x,y,a,f,z+.8));
             for(int i=1;i<5;i++){double t=i/5d,v=m+(f-m)*t,zz=z+pitch-(pitch-.8)*t;Line(dc,P(c,x,y,a,v,zz),P(c,x,y,e,v,zz),Mul(roof,.79),.55*c.Zoom);}
-            Line(dc,P(c,x,y,a,m,z+pitch+.2),P(c,x,y,e,m,z+pitch+.2),Blend(roof,C(224,190,161),.22),1.25*c.Zoom);
+            Line(dc,P(c,x,y,a,m,z+pitch+.2),P(c,x,y,e,m,z+pitch+.2),Blend(roof,C(224,190,161),_weather==WeatherMode.Snow ? .02 : .22),1.25*c.Zoom);
         }
         else
         {
@@ -313,43 +382,43 @@ public static class CityArt
             Poly(dc,far,edge,.65*c.Zoom,P(c,x,y,a,b,z+.8),P(c,x,y,a,f,z+.8),P(c,x,y,m,f,z+pitch),P(c,x,y,m,b,z+pitch));
             Poly(dc,roof,edge,.65*c.Zoom,P(c,x,y,m,b,z+pitch),P(c,x,y,m,f,z+pitch),P(c,x,y,e,f,z+.8),P(c,x,y,e,b,z+.8));
             for(int i=1;i<5;i++){double t=i/5d,u=m+(e-m)*t,zz=z+pitch-(pitch-.8)*t;Line(dc,P(c,x,y,u,b,zz),P(c,x,y,u,f,zz),Mul(roof,.79),.55*c.Zoom);}
-            Line(dc,P(c,x,y,m,b,z+pitch+.2),P(c,x,y,m,f,z+pitch+.2),Blend(roof,C(224,190,161),.22),1.25*c.Zoom);
+            Line(dc,P(c,x,y,m,b,z+pitch+.2),P(c,x,y,m,f,z+pitch+.2),Blend(roof,C(224,190,161),_weather==WeatherMode.Snow ? .02 : .22),1.25*c.Zoom);
         }
     }
     private static void RoofHip(DrawingContext dc,IsoCamera c,int x,int y,double a,double b,double e,double f,double z,double pitch,Color roof)
     {
         double m=(b+f)/2,r0=a+(e-a)*.31,r1=e-(e-a)*.31;
-        var edge=Mul(roof,.58);
+        var edge=Mul(roof,.58);roof=SurfaceWeather(roof,.92,.28);
         Box(dc,c,x,y,a,b,e,f,z-.6,z+.8,Mul(roof,.70),roof);
-        Poly(dc,Blend(roof,C(224,185,158),.16),edge,.6*c.Zoom,P(c,x,y,a,b,z+.7),P(c,x,y,e,b,z+.7),P(c,x,y,r1,m,z+pitch),P(c,x,y,r0,m,z+pitch));
+        Poly(dc,Blend(roof,C(224,185,158),_weather==WeatherMode.Snow ? .03 : .16),edge,.6*c.Zoom,P(c,x,y,a,b,z+.7),P(c,x,y,e,b,z+.7),P(c,x,y,r1,m,z+pitch),P(c,x,y,r0,m,z+pitch));
         Poly(dc,Mul(roof,.92),edge,.6*c.Zoom,P(c,x,y,a,b,z+.7),P(c,x,y,a,f,z+.7),P(c,x,y,r0,m,z+pitch));
         Poly(dc,roof,edge,.6*c.Zoom,P(c,x,y,r0,m,z+pitch),P(c,x,y,r1,m,z+pitch),P(c,x,y,e,f,z+.7),P(c,x,y,a,f,z+.7));
         Poly(dc,Mul(roof,.75),edge,.6*c.Zoom,P(c,x,y,e,b,z+.7),P(c,x,y,e,f,z+.7),P(c,x,y,r1,m,z+pitch));
         for(int i=1;i<4;i++){double t=i/4d,v=m+(f-m)*t,zz=z+pitch-(pitch-.7)*t;Line(dc,P(c,x,y,r0+(a-r0)*t,v,zz),P(c,x,y,r1+(e-r1)*t,v,zz),Mul(roof,.81),.55*c.Zoom);}
-        Line(dc,P(c,x,y,r0,m,z+pitch+.15),P(c,x,y,r1,m,z+pitch+.15),Blend(roof,C(224,190,161),.19),1*c.Zoom);
+        Line(dc,P(c,x,y,r0,m,z+pitch+.15),P(c,x,y,r1,m,z+pitch+.15),Blend(roof,C(224,190,161),_weather==WeatherMode.Snow ? .02 : .19),1*c.Zoom);
     }
     private static void RoofMansard(DrawingContext dc,IsoCamera c,int x,int y,double a,double b,double e,double f,double z,double pitch,Color roof,Color wall,double d,int h)
     {
         double ax=a+(e-a)*.19,bx=b+(f-b)*.19,ex=e-(e-a)*.19,fx=f-(f-b)*.19,zz=z+pitch*.72;
-        var edge=Mul(roof,.56);
+        var edge=Mul(roof,.56);var bareRoof=roof;roof=SurfaceWeather(roof,.93,.28);
         Box(dc,c,x,y,a,b,e,f,z-.7,z+.6,Mul(roof,.66),roof);
-        Poly(dc,Blend(roof,C(218,184,147),.10),edge,.6*c.Zoom,P(c,x,y,a,b,z),P(c,x,y,e,b,z),P(c,x,y,ex,bx,zz),P(c,x,y,ax,bx,zz));
+        Poly(dc,Blend(roof,C(218,184,147),_weather==WeatherMode.Snow ? .02 : .10),edge,.6*c.Zoom,P(c,x,y,a,b,z),P(c,x,y,e,b,z),P(c,x,y,ex,bx,zz),P(c,x,y,ax,bx,zz));
         Poly(dc,Mul(roof,.88),edge,.6*c.Zoom,P(c,x,y,a,b,z),P(c,x,y,a,f,z),P(c,x,y,ax,fx,zz),P(c,x,y,ax,bx,zz));
         Poly(dc,Mul(roof,.73),edge,.6*c.Zoom,P(c,x,y,e,b,z),P(c,x,y,e,f,z),P(c,x,y,ex,fx,zz),P(c,x,y,ex,bx,zz));
         Poly(dc,roof,edge,.6*c.Zoom,P(c,x,y,a,f,z),P(c,x,y,e,f,z),P(c,x,y,ex,fx,zz),P(c,x,y,ax,fx,zz));
-        RoofHip(dc,c,x,y,ax,bx,ex,fx,zz,pitch*.28+1,roof);
+        RoofHip(dc,c,x,y,ax,bx,ex,fx,zz,pitch*.28+1,bareRoof);
         for(int i=0;i<2;i++)
         {
             double u=a+(e-a)*(.23+.35*i),w=(e-a)*.18,v=fx+(f-fx)*.58;
             Box(dc,c,x,y,u,v-.09,u+w,v+.035,z+2.4,z+8.8,wall);
             Window(dc,c,x,y,false,v+.035,u+.025,w-.05,z+3.45,4.35,d,h+i+117);
-            RoofGable(dc,c,x,y,u-.012,v-.105,u+w+.012,v+.045,z+8.8,4,roof,wall,false);
+            RoofGable(dc,c,x,y,u-.012,v-.105,u+w+.012,v+.045,z+8.8,4,bareRoof,wall,false);
         }
     }
     private static void FlatRoof(DrawingContext dc,IsoCamera c,int x,int y,double a,double b,double e,double f,double z,Color trim,Color surface)
     {
         Box(dc,c,x,y,a,b,e,f,z-1,z+.8,trim,surface);
-        Quad(dc,c,x,y,a+.045,b+.04,e-.045,f-.04,z+1,surface,Mul(surface,.75),.42);
+        Quad(dc,c,x,y,a+.045,b+.04,e-.045,f-.04,z+1,SurfaceWeather(surface,.97,.32),Mul(surface,.75),.42);
         Box(dc,c,x,y,a,b,e,b+.035,z+.8,z+2.1,trim);
         Box(dc,c,x,y,a,b,a+.035,f,z+.8,z+2.1,trim);
         Box(dc,c,x,y,e-.035,b,e,f,z+.8,z+2.1,trim);
@@ -367,7 +436,7 @@ public static class CityArt
         Box(dc,c,x,y,left,f,right,v,0,2.2,post);
         Box(dc,c,x,y,left,v-.03,left+.025,v,2.2,z,post);
         Box(dc,c,x,y,right-.025,v-.03,right,v,2.2,z,post);
-        Poly(dc,roof,Mul(roof,.70),.55*c.Zoom,P(c,x,y,left-.015,f,z+2),P(c,x,y,right+.015,f,z+2),P(c,x,y,right+.015,v,z),P(c,x,y,left-.015,v,z));
+        Poly(dc,SurfaceWeather(roof,.90,.28),Mul(roof,.70),.55*c.Zoom,P(c,x,y,left-.015,f,z+2),P(c,x,y,right+.015,f,z+2),P(c,x,y,right+.015,v,z),P(c,x,y,left-.015,v,z));
     }
     private static void Balcony(DrawingContext dc,IsoCamera c,int x,int y,double a,double e,double f,double z,double d)
     {
@@ -618,7 +687,7 @@ public static class CityArt
         {
             double l=q0+(q1-q0)*i/strips,r=q0+(q1-q0)*(i+1)/strips;
             var fill=i%2==0?col:pale;
-            Poly(dc,fill,Mul(fill,.78),.35*c.Zoom,FacePoint(c,x,y,sideX,axis,l,z-.2),FacePoint(c,x,y,sideX,axis,r,z-.2),FacePoint(c,x,y,sideX,edge,r,z-2.8),FacePoint(c,x,y,sideX,edge,l,z-2.8));
+            Poly(dc,SurfaceWeather(fill,.58,.23),Mul(fill,.78),.35*c.Zoom,FacePoint(c,x,y,sideX,axis,l,z-.2),FacePoint(c,x,y,sideX,axis,r,z-.2),FacePoint(c,x,y,sideX,edge,r,z-2.8),FacePoint(c,x,y,sideX,edge,l,z-2.8));
         }
         Line(dc,FacePoint(c,x,y,sideX,edge,q0,z-2.8),FacePoint(c,x,y,sideX,edge,q1,z-2.8),Mul(col,.70),1*c.Zoom);
     }
@@ -842,9 +911,9 @@ public static class CityArt
         var z=c.Zoom;
         Ellipse(dc,P(c,x,y,u,v,0),12*z,6.3*z,C(28,45,51,55));
         Ellipse(dc,P(c,x,y,u,v,2),11.5*z,6*z,Lit(C(143,152,146),d),Lit(C(89,112,118),d),.5*z);
-        Ellipse(dc,P(c,x,y,u,v,3),9*z,4.7*z,Lit(C(66,144,157),d),Lit(C(172,205,193),d),.7*z);
-        Ellipse(dc,P(c,x,y,u,v,3),5.7*z,2.7*z,Lit(C(91,167,170),d));
-        if(fountain){Line(dc,P(c,x,y,u,v,3),P(c,x,y,u,v,13),C(171,217,224,210),1*z);Ellipse(dc,P(c,x,y,u,v,13),1.2*z,1.7*z,C(214,237,230,200));}
+        Ellipse(dc,P(c,x,y,u,v,3),9*z,4.7*z,SurfaceWeather(Lit(C(66,144,157),d),.65,.30),SurfaceWeather(Lit(C(172,205,193),d),.72,.23),.7*z);
+        Ellipse(dc,P(c,x,y,u,v,3),5.7*z,2.7*z,SurfaceWeather(Lit(C(91,167,170),d),.85,.29));
+        if(fountain && _weather!=WeatherMode.Snow){Line(dc,P(c,x,y,u,v,3),P(c,x,y,u,v,13),C(171,217,224,210),1*z);Ellipse(dc,P(c,x,y,u,v,13),1.2*z,1.7*z,C(214,237,230,200));}
     }
 
     private static void DrawBench(DrawingContext dc,IsoCamera c,int x,int y,double u,double v,double d)
@@ -859,11 +928,11 @@ public static class CityArt
     }
     private static void DrawBush(DrawingContext dc,IsoCamera c,int x,int y,double u,double v,int h,double d)
     {
-        var dark=Lit(C(69,108,86),d);var green=Lit(C(104,143,96),d);
+        var dark=SurfaceWeather(Lit(C(69,108,86),d),.08,.40);var green=SurfaceWeather(Lit(C(104,143,96),d),.24,.43);
         Shadow(dc,c,x,y,u,v,5,2.5);
         Ellipse(dc,P(c,x,y,u-.045,v,3.2),3.7*c.Zoom,3.2*c.Zoom,dark);
         Ellipse(dc,P(c,x,y,u+.045,v,3.0),4.3*c.Zoom,3.3*c.Zoom,green);
-        Ellipse(dc,P(c,x,y,u,v-.04,5.2),3.25*c.Zoom,2.8*c.Zoom,Mul(green,1.14));
+        Ellipse(dc,P(c,x,y,u,v-.04,5.2),3.25*c.Zoom,2.8*c.Zoom,SurfaceWeather(Mul(green,1.14),.88,.18));
     }
     private static void DrawTree(DrawingContext dc,IsoCamera c,int x,int y,double u,double v,double h,int salt,double d)
     {
@@ -872,13 +941,13 @@ public static class CityArt
         var trunk=Lit(C(123,94,67),d);
         Line(dc,P(c,x,y,u,v,1),P(c,x,y,u,v,h*.63),trunk,2.0*z);
         var pal=new[]{ C(65,114,90),C(83,131,102),C(111,145,85),C(84,126,112),C(156,144,88) };
-        var green=Lit(pal[Pick(salt,pal.Length)],d);
+        var green=SurfaceWeather(Lit(pal[Pick(salt,pal.Length)],d),.12,.42);
         double r=5.8+(h-12)*.27;
         // Layered irregular canopy, with warm top-side highlight and shaded base.
         Ellipse(dc,P(c,x,y,u+.07,v+.02,h*.73),r*z,r*.76*z,Mul(green,.76));
         Ellipse(dc,P(c,x,y,u-.045,v+.015,h*.82),r*.82*z,r*.82*z,green);
-        Ellipse(dc,P(c,x,y,u+.01,v-.075,h*.99),r*.73*z,r*.72*z,Blend(green,Lit(C(178,184,105),d),.26));
-        Ellipse(dc,P(c,x,y,u-.045,v-.015,h*1.07),r*.47*z,r*.42*z,Blend(green,Lit(C(195,196,120),d),.38));
+        Ellipse(dc,P(c,x,y,u+.01,v-.075,h*.99),r*.73*z,r*.72*z,SurfaceWeather(Blend(green,Lit(C(178,184,105),d),.26),.80,.26));
+        Ellipse(dc,P(c,x,y,u-.045,v-.015,h*1.07),r*.47*z,r*.42*z,SurfaceWeather(Blend(green,Lit(C(195,196,120),d),.38),.98,.25));
     }
     private static void StreetLamp(DrawingContext dc,IsoCamera c,int x,int y,double u,double v,double d)
     {
@@ -890,6 +959,12 @@ public static class CityArt
         var head=top+new Vector(3.0*z,-.45*z);
         if(IsNight(d))
         {
+            if(_weather==WeatherMode.Rain)
+            {
+                var reflection=P(c,x,y,u+.08,v-.02,.4);
+                Ellipse(dc,reflection,8.5*z,2.65*z,C(255,199,103,34));
+                Ellipse(dc,reflection,4.0*z,.85*z,C(255,233,163,74));
+            }
             Ellipse(dc,P(c,x,y,u+.04,v-.02,.35),8.4*z,4.2*z,C(255,215,132,18));
             Ellipse(dc,head,3.7*z,3.3*z,C(255,209,113,26));
             Ellipse(dc,head,1.95*z,1.65*z,C(255,229,169,215));

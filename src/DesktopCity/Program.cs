@@ -10,6 +10,27 @@ public static class Program
     public static void Main(string[] args)
     {
         var app=new Application { ShutdownMode=ShutdownMode.OnMainWindowClose };
+        if(args.Length==2&&args[0]=="--weather-preview")
+        {
+            try{WeatherPreview.Render(args[1]); Environment.ExitCode=0;}
+            catch(Exception e){Environment.ExitCode=1;try{File.WriteAllText(Path.Combine(args[1],"weather-error.txt"),e.ToString());}catch{}}
+            app.Shutdown(Environment.ExitCode);return;
+        }
+        if(args.Length==2&&args[0]=="--render-weather")
+        {
+            try
+            {
+                var view=(FrameworkElement)new MainWindow(preview:true,previewWeather:"snow").Content;
+                const int width=1600,height=900;
+                view.Measure(new Size(width,height));view.Arrange(new Rect(0,0,width,height));view.UpdateLayout();
+                var target=new RenderTargetBitmap(width,height,96,96,PixelFormats.Pbgra32);
+                target.Render(view);
+                var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(target));
+                using var stream=File.Create(args[1]);encoder.Save(stream);Environment.ExitCode=0;
+            }
+            catch(Exception e){Environment.ExitCode=1;try{File.WriteAllText(args[1]+".error.txt",e.ToString());}catch{}}
+            app.Shutdown(Environment.ExitCode);return;
+        }
         if(args.Length==2&&args[0]=="--profile-probe")
         {
             try{ProfilePreview.Run(args[1]); Environment.ExitCode=0;}
@@ -84,10 +105,3 @@ public static class Program
         app.Run(new MainWindow());
     }
 }
-
-
-
-
-
-
-

@@ -36,12 +36,12 @@ public static class WallpaperExporter
         var snapshot = SnapshotWorld(world);
         string folder = Path.GetFullPath(destination);
         Directory.CreateDirectory(folder);
-        ExportSnapshot(snapshot, folder, overwrite: true);
+        ExportSnapshot(snapshot, folder, overwrite: true, weather: "clear");
     }
 
     /// <summary>A fresh self-contained HTML wallpaper pack from the live town.
     /// Nothing is installed, selected, or modified in Wallpaper Engine.</summary>
-    public static string ExportPack(CityWorld world, string parentDirectory)
+    public static string ExportPack(CityWorld world, string parentDirectory, string weather = "clear")
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(parentDirectory);
         var snapshot = SnapshotWorld(world);
@@ -72,7 +72,7 @@ public static class WallpaperExporter
             WriteText(incomplete, "Экспорт не завершён. Не импортируйте эту папку в Wallpaper Engine, пока этот файл присутствует.\n", overwrite: false);
             File.Copy(html, Path.Combine(folder, "index.html"), overwrite: false);
             File.Copy(script, Path.Combine(folder, "city.js"), overwrite: false);
-            ExportSnapshot(snapshot, folder, overwrite: false);
+            ExportSnapshot(snapshot, folder, overwrite: false, weather: weather);
             WriteText(Path.Combine(folder, "README_RU.txt"), PackReadme, overwrite: false);
             File.Delete(incomplete); // Only our exact marker, after every output is saved.
             return folder;
@@ -108,12 +108,14 @@ public static class WallpaperExporter
         "Экспорт не применяет обои автоматически, не меняет настройки Windows или Wallpaper Engine и ничего не публикует.\n" +
         "Последующие постройки в настольном приложении не меняют этот снимок: экспортируйте новый пакет при необходимости.\n";
 
-    private static void ExportSnapshot(CityWorld world, string folder, bool overwrite)
+    private static void ExportSnapshot(CityWorld world, string folder, bool overwrite, string weather)
     {
-        ExportGround(world, 12, Path.Combine(folder, "ground-day.png"), overwrite);
-        ExportGround(world, 0, Path.Combine(folder, "ground-night.png"), overwrite);
-        ExportObjects(world, 12, Path.Combine(folder, "objects-day.png"), overwrite);
-        ExportObjects(world, 0, Path.Combine(folder, "objects-night.png"), overwrite);
+        // A pack is a coherent snapshot: the same weather must reach all native art and metadata.
+        weather = weather is "rain" or "snow" ? weather : "clear";
+        ExportGround(world, 12, Path.Combine(folder, "ground-day.png"), overwrite, weather);
+        ExportGround(world, 0, Path.Combine(folder, "ground-night.png"), overwrite, weather);
+        ExportObjects(world, 12, Path.Combine(folder, "objects-day.png"), overwrite, weather);
+        ExportObjects(world, 0, Path.Combine(folder, "objects-night.png"), overwrite, weather);
 
         var metadata = new
         {
@@ -121,6 +123,7 @@ public static class WallpaperExporter
             height = world.Height,
             seed = world.Seed,
             layout = world.Layout,
+            weather,
             imageWidth = ImageWidth,
             imageHeight = ImageHeight,
             originX = OriginX,
@@ -142,7 +145,7 @@ public static class WallpaperExporter
         WriteText(Path.Combine(folder, "world-data.js"), "window.DESKTOP_CITY_WORLD = " + json + ";\n", overwrite);
     }
 
-    private static void ExportGround(CityWorld world, double hour, string path, bool overwrite)
+    private static void ExportGround(CityWorld world, double hour, string path, bool overwrite, string weather)
     {
         var visual = new DrawingVisual();
         var camera = new IsoCamera(OriginX, OriginY, 1);
@@ -151,14 +154,14 @@ public static class WallpaperExporter
             dc.PushClip(new RectangleGeometry(new Rect(0, 0, ImageWidth, ImageHeight)));
             for (int y = 0; y < world.Height; y++)
             for (int x = 0; x < world.Width; x++)
-                CityArt.DrawGround(dc, world, camera, x, y, hour);
+                CityArt.DrawGround(dc, world, camera, x, y, hour, weather);
             dc.Pop();
         }
 
         SavePng(visual, ImageWidth, ImageHeight, path, overwrite);
     }
 
-    private static void ExportObjects(CityWorld world, double hour, string path, bool overwrite)
+    private static void ExportObjects(CityWorld world, double hour, string path, bool overwrite, string weather)
     {
         int atlasWidth = checked(world.Width * CellWidth);
         int atlasHeight = checked(world.Height * CellHeight);
@@ -182,7 +185,7 @@ public static class WallpaperExporter
                 using (var sprite = cell.RenderOpen())
                 {
                     sprite.PushClip(cellClip);
-                    CityArt.DrawObjects(sprite, world, camera, x, y, hour, false);
+                    CityArt.DrawObjects(sprite, world, camera, x, y, hour, false, weather);
                     sprite.Pop();
                 }
 
