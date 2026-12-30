@@ -1,0 +1,79 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+
+namespace DesktopCity;
+public static class Program
+{
+    [STAThread]
+    public static void Main(string[] args)
+    {
+        var app=new Application { ShutdownMode=ShutdownMode.OnMainWindowClose };
+        if(args.Length==2&&args[0]=="--render-life")
+        {
+            try{LifePreview.Render(args[1]); Environment.ExitCode=0;}
+            catch(Exception e){Environment.ExitCode=1;try{File.WriteAllText(Path.Combine(args[1],"life-error.txt"),e.ToString());}catch{}}
+            app.Shutdown(Environment.ExitCode);return;
+        }
+        if(args.Length==2&&args[0]=="--export-demo")
+        {
+            try
+            {
+                // Synthetic editor-built example, never read the user's save.
+                var world=new CityWorld(42);
+                world.TrySetTile(2,2,TileKind.Office);
+                for(int i=0;i<3;i++)world.TryUpgrade(2,2);
+                world.TrySetTile(4,4,TileKind.Plaza);
+                world.TrySetTile(5,4,TileKind.Park);
+                world.TrySetTile(6,4,TileKind.Shop);
+                world.TryUpgrade(6,4);
+                string exported=WallpaperExporter.ExportPack(world,args[1]);
+                File.WriteAllText(Path.Combine(args[1],"demo-export-path.txt"),exported);
+                Environment.ExitCode=0;
+            }
+            catch(Exception e){Environment.ExitCode=1;try{File.WriteAllText(Path.Combine(args[1],"export-demo-error.txt"),e.ToString());}catch{}}
+            app.Shutdown(Environment.ExitCode);return;
+        }
+        if(args.Length==2&&args[0]=="--export-wallpaper")
+        {
+            try { WallpaperExporter.Export(args[1]); Environment.ExitCode=0; }
+            catch(Exception e)
+            {
+                Environment.ExitCode=1;
+                try { File.WriteAllText(Path.Combine(args[1],"export-error.txt"),e.ToString()); } catch { }
+            }
+            app.Shutdown(Environment.ExitCode);return;
+        }
+        if(args.Length>=2&&(args[0]=="--render"||args[0]=="--render-ui"))
+        {
+            try
+            {
+                var world=new CityWorld(42);
+                var sim=new CitySimulation(world){Hour=18.5,RealTime=false,Paused=false,Speed=1};
+                for(int i=0;i<120;i++)sim.Step(1.0/30);
+                sim.Hour=18.5;
+                FrameworkElement view=args[0]=="--render-ui" ? (FrameworkElement)new MainWindow(preview:true).Content : new CityView(world,sim);
+                double width=1600,height=900;
+                view.Measure(new Size(width,height));view.Arrange(new Rect(0,0,width,height));view.UpdateLayout();
+                var target=new RenderTargetBitmap((int)width,(int)height,96,96,PixelFormats.Pbgra32);
+                target.Render(view);
+                var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(target));
+                using var stream=File.Create(args[1]);encoder.Save(stream);
+                Environment.ExitCode=0;
+            }
+            catch(Exception e)
+            {
+                Environment.ExitCode=1;
+                try { File.WriteAllText(args[1]+".error.txt",e.ToString()); } catch { }
+            }
+            app.Shutdown(Environment.ExitCode);return;
+        }
+        app.Run(new MainWindow());
+    }
+}
+
+
+
+
+
