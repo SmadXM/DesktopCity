@@ -143,6 +143,11 @@ $package = Add-Node $wix 'Package' @{
     Schedule='afterInstallInitialize'
 })
 [void](Add-Node $package 'MediaTemplate' @{EmbedCab='yes'})
+$iconPath = Join-Path (Split-Path -Parent $csproj) 'Assets\DesktopCity.ico'
+if (-not (Test-Path -LiteralPath $iconPath -PathType Leaf)) { throw 'Application icon missing.' }
+# The Icon table contains the shared icon for Installed Apps and the Start menu.
+[void](Add-Node $package 'Icon' @{Id='DesktopCityIcon.exe';SourceFile=$iconPath})
+[void](Add-Node $package 'Property' @{Id='ARPPRODUCTICON';Value='DesktopCityIcon.exe'})
 $local = Add-Node $package 'StandardDirectory' @{Id='LocalAppDataFolder'}
 $programs = Add-Node $local 'Directory' @{Id='DesktopCityPrograms';Name='Programs'}
 $install = Add-Node $programs 'Directory' @{Id='INSTALLFOLDER';Name='Desktop City'}
@@ -189,7 +194,7 @@ foreach ($file in $files) {
     if ($relative -eq 'DesktopCity.exe') {
         [void](Add-Node $component 'Shortcut' @{
             Id='DesktopCityStartMenu';Directory='ProgramMenuFolder';Name='Desktop City'
-            Description='Desktop City';Target="[#$fileId]";WorkingDirectory='INSTALLFOLDER';Advertise='no'
+            Description='Desktop City';Icon='DesktopCityIcon.exe';IconIndex='0';Target="[#$fileId]";WorkingDirectory='INSTALLFOLDER';Advertise='no'
         })
     }
     # Empty installed directories only. Shared LocalAppData\Programs is not removed.

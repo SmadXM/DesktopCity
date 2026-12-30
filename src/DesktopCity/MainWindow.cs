@@ -8,6 +8,7 @@ using System.Windows.Automation;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Microsoft.Win32;
 
@@ -15,6 +16,9 @@ namespace DesktopCity;
 
 public sealed class MainWindow : Window
 {
+    private static readonly ImageSource BrandIcon = BitmapFrame.Create(
+        new Uri("pack://application:,,,/DesktopCity;component/Assets/DesktopCity-icon.png", UriKind.Absolute),
+        BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
     private static readonly Brush Back = Ink("#E9E4D7");
     private static readonly Brush Surface = Ink("#F7F1E4");
     private static readonly Brush SurfaceSoft = Ink("#EEE8D9");
@@ -82,6 +86,7 @@ public sealed class MainWindow : Window
         _preview = preview;
         _profileId = preview ? "legacy" : profileId;
         Title = "Desktop City · живой квартал";
+        Icon = BrandIcon;
         Background = Back;
         Foreground = MainInk;
         FontFamily = new FontFamily("Segoe UI");
@@ -191,9 +196,8 @@ public sealed class MainWindow : Window
         var brand = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         var logo = new Border
         {
-            Width = 48, Height = 48, CornerRadius = new CornerRadius(3),
-            Background = AccentDark, Margin = new Thickness(0, 0, 12, 0),
-            Child = new Viewbox { Width = 31, Height = 31, Child = ToolGlyph("city", Accent) }
+            Width = 48, Height = 48, Margin = new Thickness(0, 0, 12, 0),
+            Child = new Image { Source = BrandIcon, Stretch = Stretch.Uniform }
         };
         brand.Children.Add(logo);
         var names = new StackPanel { VerticalAlignment = VerticalAlignment.Center };

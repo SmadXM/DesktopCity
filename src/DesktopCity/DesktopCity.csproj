@@ -6,10 +6,12 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>DesktopCity</AssemblyName>
+    <ApplicationIcon>Assets\DesktopCity.ico</ApplicationIcon>
     <RootNamespace>DesktopCity</RootNamespace>
-    <Version>0.1.7</Version>
+    <Version>0.1.8</Version>
   </PropertyGroup>
   <ItemGroup>
+    <Resource Include="Assets\DesktopCity-icon.png" />
     <None Include="..\..\WallpaperTemplate\index.html;..\..\WallpaperTemplate\city.js" Link="WallpaperTemplate\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

@@ -10,13 +10,13 @@ A cozy living isometric city-builder for Windows. Build and improve a little nei
 
 [Download the latest release](https://github.com/SmadXM/DesktopCity/releases/latest): select the self-contained MSI installer or the portable ZIP. The installer uses the current user's local Programs folder and adds a Start menu shortcut; uninstall via Windows Settings → Apps. No administrator account or external .NET runtime should be necessary. Builds are unsigned; check SHA256SUMS.txt before installing. Existing city saves are kept separately. No automatic wallpaper or startup changes.
 
-## Build and run (v0.1.7)
+## Build and run (v0.1.8)
 
 Requires the .NET 10 SDK with Windows desktop support. No third-party NuGet packages.
 
 ```powershell
-dotnet build src/DesktopCity/DesktopCity.csproj -c Release -o releases/0.1.7
-.\PLAY_DESKTOP_CITY_0.1.7.cmd
+dotnet build src/DesktopCity/DesktopCity.csproj -c Release -o releases/0.1.8
+.\PLAY_DESKTOP_CITY_0.1.8.cmd
 ```
 
 Left click selects/builds, right drag pans, wheel zooms; Space pauses, Ctrl+S saves. Local time or manual time, traffic and pedestrian activity follow the daily rhythm. Settings are local to the app.
@@ -57,3 +57,7 @@ Before export, choose left/center/right composition, 75–125% scale and 25–10
 ![Export preview](docs/screenshots/export-r7.png)
 
 ![Right-aligned wallpaper](docs/screenshots/right-wallpaper-r7.png)
+
+The 0.1.8 release has original Desktop City branding, a seven-size Windows icon, matching in-app badge, and icon resources for the executable, Start menu shortcut and installer.
+
+![Desktop City icon](src/DesktopCity/Assets/DesktopCity-icon-preview.png)
