@@ -6,13 +6,13 @@ A cozy living isometric city-builder for Windows. Build and improve a little nei
 
 ![Night wallpaper](docs/screenshots/city-night.png)
 
-## Build and run (v0.1.4)
+## Build and run (v0.1.5)
 
 Requires the .NET 10 SDK with Windows desktop support. No third-party NuGet packages.
 
 ```powershell
-dotnet build src/DesktopCity/DesktopCity.csproj -c Release -o releases/0.1.4
-.\PLAY_DESKTOP_CITY_0.1.4.cmd
+dotnet build src/DesktopCity/DesktopCity.csproj -c Release -o releases/0.1.5
+.\PLAY_DESKTOP_CITY_0.1.5.cmd
 ```
 
 Left click selects/builds, right drag pans, wheel zooms; Space pauses, Ctrl+S saves. Local time or manual time, traffic and pedestrian activity follow the daily rhythm. Settings are local to the app.
@@ -27,5 +27,13 @@ Eight selectable architectural presets per home, shop and office, with distinct 
 
 ![Architecture presets](docs/screenshots/variants.png)
 
-The v0.1.4 editor uses a paper-and-sage visual language, custom vector construction icons and a live native preview of the selected architecture.
+The v0.1.5 editor uses a paper-and-sage visual language, custom vector construction icons and a live native preview of the selected architecture.
 
+
+## Your cities
+
+Choose **Мои города** to create and open a named local city with its own map and save. Riverside is the original layout; the garden city has a green central park and the harbor has an independent waterfront and denser skyline. Existing `city.json` remains the original riverside city. New named cities use separate files with unique IDs. Dirty changes are saved before switching; if saving fails, the current window remains open. City artwork, variants and layout are included in manual wallpaper export.
+
+![Three districts](docs/screenshots/districts.png)
+
+![City chooser](docs/screenshots/city-chooser.png)

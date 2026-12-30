@@ -6,19 +6,26 @@ public sealed class CityWorld
     public int Width { get; } = 18;
     public int Height { get; } = 18;
     public int Seed { get; }
+    public string Layout { get; }
     public int Revision { get; private set; }
 
     private readonly Tile[] _baseTiles;
     private Tile[] _tiles;
     private static readonly Tile Outside = new(TileKind.Grass, 1, 0);
 
-    public CityWorld(int seed)
+    public CityWorld(int seed, string layout = "riverside")
     {
         Seed = seed;
+        Layout = layout is "garden" or "harbor" ? layout : "riverside";
         _baseTiles = new Tile[Width * Height];
         for (int y = 0; y < Height; y++)
         for (int x = 0; x < Width; x++)
-            _baseTiles[Index(x, y)] = Generate(x, y);
+            _baseTiles[Index(x, y)] = Layout switch
+            {
+                "garden" => GenerateGarden(x, y),
+                "harbor" => GenerateHarbor(x, y),
+                _ => Generate(x, y)
+            };
         _tiles = (Tile[])_baseTiles.Clone();
     }
 
@@ -116,6 +123,124 @@ public sealed class CityWorld
 
     private Tile MakeTile(int x, int y, TileKind kind, int level = 1)
         => new(kind, level, (int)(Hash(x, y, (int)kind + 31) % 8));
+
+    private Tile GenerateGarden(int x, int y)
+    {
+        uint h = Hash(x, y, 13);
+        // Two connected square rings, with deliberately offset approach streets.
+        // This leaves a large, uninterrupted six-by-six public garden in the middle.
+        bool outerRing = ((x is 2 or 15) && y is >= 2 and <= 15) ||
+            ((y is 2 or 15) && x is >= 2 and <= 15);
+        bool innerRing = ((x is 5 or 12) && y is >= 5 and <= 12) ||
+            ((y is 5 or 12) && x is >= 5 and <= 12);
+        bool approaches = (x == 8 && y is >= 2 and <= 5) ||
+            (x == 9 && y is >= 12 and <= 15) ||
+            (y == 8 && x is >= 2 and <= 5) ||
+            (y == 9 && x is >= 12 and <= 15);
+        if (outerRing || innerRing || approaches) return MakeTile(x, y, TileKind.Road);
+
+        // The garden is crossed by broad, paved walking paths, with green quadrants.
+        if (x is >= 6 and <= 11 && y is >= 6 and <= 11)
+        {
+            if (x is 8 or 9 || y is 8 or 9) return MakeTile(x, y, TileKind.Plaza);
+            return MakeTile(x, y, (x is 6 or 11) && (y is 6 or 11) ? TileKind.Grass : TileKind.Park);
+        }
+
+        // Greenbelt with occasional detached homes facing the outer street.
+        if (x < 2 || x > 15 || y < 2 || y > 15)
+        {
+            bool alongWestEast = (x is 1 or 16) && y is >= 3 and <= 14;
+            bool alongNorthSouth = (y is 1 or 16) && x is >= 3 and <= 14;
+            if ((alongWestEast && y is 4 or 5 or 7 or 10 or 12 or 13) ||
+                (alongNorthSouth && x is 4 or 5 or 7 or 10 or 12 or 13))
+                return MakeTile(x, y, TileKind.Home);
+            // Open spaces at the ring corners and street approaches keep the outer gardens connected.
+            return MakeTile(x, y, h % 3 == 0 ? TileKind.Grass : TileKind.Park);
+        }
+
+        // The four corner courts between the rings stay open, with cafes at the road-facing ends.
+        bool cornerX = x is 3 or 4 or 13 or 14;
+        bool cornerY = y is 3 or 4 or 13 or 14;
+        if (cornerX && cornerY)
+        {
+            bool outerCorner = x is 3 or 14 && y is 3 or 14;
+            if (outerCorner) return MakeTile(x, y, TileKind.Shop);
+            return MakeTile(x, y, x is 4 or 13 && y is 4 or 13 ? TileKind.Park : TileKind.Plaza);
+        }
+
+        // Facing rows of modest homes, separated by pocket gardens and corner shops.
+        // Every open cell at the side of a ring touches a street or another open court.
+        if (x is 3 or 4 or 13 or 14)
+        {
+            if (y is 6 or 11 && x is 4 or 13) return MakeTile(x, y, TileKind.Shop);
+            if (y is 7 or 10 && x is 3 or 14) return MakeTile(x, y, TileKind.Park);
+            if (y is 5 or 12) return MakeTile(x, y, TileKind.Plaza);
+            return MakeTile(x, y, TileKind.Home, 1 + (int)(h % 2));
+        }
+        if (x is 6 or 11 && y is 4 or 13) return MakeTile(x, y, TileKind.Shop);
+        if (x is 7 or 10 && y is 3 or 14) return MakeTile(x, y, TileKind.Park);
+        if (x is 5 or 12) return MakeTile(x, y, TileKind.Plaza);
+        return MakeTile(x, y, TileKind.Home, 1 + (int)(h % 2));
+    }
+
+    private Tile GenerateHarbor(int x, int y)
+    {
+        uint h = Hash(x, y, 17);
+        // A wide, stepped southern bay, not the riverside layout's narrow eastern channel.
+        // The northmost inlet has a terrace immediately above it; every water cell joins the bay.
+        if (y >= 15 || (y == 14 && x is >= 3 and <= 14) ||
+            (y == 13 && x is >= 5 and <= 12) || (y == 12 && x is >= 7 and <= 10))
+            return MakeTile(x, y, TileKind.Water);
+
+        // Parallel avenues and four north-south streets stop at the inland quay.
+        // All road terminals are intersections, and none cross the bay.
+        if (((x is 2 or 7 or 12 or 15) && y is >= 3 and <= 11) ||
+            ((y is 3 or 7 or 11) && x is >= 2 and <= 15))
+            return MakeTile(x, y, TileKind.Road);
+
+        // The harbor promenade follows the shoreline. Broad plazas stay accessible off the avenue;
+        // landscaped tips on both sides frame the water without blocking the quay.
+        if (y >= 12)
+        {
+            if (y == 12 && x is 1 or 16) return MakeTile(x, y, TileKind.Park);
+            if (y >= 13 && x is 0 or 17) return MakeTile(x, y, TileKind.Park);
+            return MakeTile(x, y, TileKind.Plaza);
+        }
+
+        // Low houses and green framing away from the waterfront commercial strip.
+        if (x <= 1 || x >= 16)
+        {
+            if (x is 1 or 16 && y is 4 or 5 or 8 or 9)
+                return MakeTile(x, y, TileKind.Home);
+            if (x is 1 or 16 && y is 6 or 10)
+                return MakeTile(x, y, TileKind.Shop);
+            return MakeTile(x, y, h % 4 == 0 ? TileKind.Grass : TileKind.Park);
+        }
+        if (y <= 2)
+        {
+            if (y == 2 && x is 3 or 4 or 5 or 6 or 8 or 9 or 10 or 11 or 13 or 14)
+                return MakeTile(x, y, TileKind.Home, 1 + (int)(h % 2));
+            if (y == 1 && x is 4 or 6 or 9 or 11 or 14)
+                return MakeTile(x, y, TileKind.Home);
+            return MakeTile(x, y, h % 3 == 0 ? TileKind.Grass : TileKind.Park);
+        }
+
+        // Narrow open passages run through each block between streets, rather than enclosed courts.
+        if (y is 5 or 9)
+            return MakeTile(x, y, x is 4 or 5 && y == 5 ? TileKind.Park : TileKind.Plaza);
+
+        // Northwest: townhouses and a market. Elsewhere: modest commercial blocks,
+        // with a stronger office skyline facing the bay and a few small waterfront stores.
+        if (x < 7 && y < 7)
+        {
+            if (x is 3 or 6 && y == 6) return MakeTile(x, y, TileKind.Shop);
+            return MakeTile(x, y, TileKind.Home, 1 + (int)(h % 2));
+        }
+        if (y == 10 && x is 3 or 6 or 8 or 11 or 13 or 14)
+            return MakeTile(x, y, TileKind.Shop, 1 + (int)(h % 2));
+        if (y == 8 && x is 3 or 6) return MakeTile(x, y, TileKind.Home, 1 + (int)(h % 2));
+        return MakeTile(x, y, TileKind.Office, 2 + (int)(h % 2));
+    }
 
     private Tile Generate(int x, int y)
     {

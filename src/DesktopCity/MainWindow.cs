@@ -32,6 +32,20 @@ public sealed class MainWindow : Window
         "Башня с пристройкой", "Часовая башня", "Офис с атриумом", "Два корпуса" };
 
     private readonly bool _preview;
+    private readonly string _profileId, _cityName;
+    private Grid _root=null!, _workspace=null!;
+    private Border? _profilesOverlay;
+    private TextBlock? _profileNotice;
+    private TextBox? _newCityName;
+    private string _chosenLayout="riverside";
+    private readonly Dictionary<string,Button> _layoutButtons=new(StringComparer.Ordinal);
+    private bool _switching;
+    private static readonly (string Id,string Title,string Description)[] Districts =
+    {
+        ("riverside","Речной квартал","Набережная · тихие жилые улицы"),
+        ("garden","Садовый город","Зелёные кварталы · открытые дворы"),
+        ("harbor","Гавань","Портовая архитектура · берег")
+    };
     private readonly CityWorld _world;
     private readonly CitySimulation _sim;
     private readonly CityView _view;
@@ -56,9 +70,11 @@ public sealed class MainWindow : Window
     private int _lastRevision;
     private double _hudElapsed;
 
-    public MainWindow(bool preview = false, bool previewEditor = false)
+    public MainWindow(bool preview = false, bool previewEditor = false, string? previewLayout=null,
+        bool previewProfiles=false, string profileId="legacy", CitySettings? initialSettings=null)
     {
         _preview = preview;
+        _profileId = preview ? "legacy" : profileId;
         Title = "Desktop City · живой квартал";
         Background = Back;
         Foreground = MainInk;
@@ -73,11 +89,15 @@ public sealed class MainWindow : Window
         SnapsToDevicePixels = true;
 
         CitySettings saved;
-        try { saved = preview ? new CitySettings() : SettingsStore.Load(); }
-        catch { saved = new CitySettings(); }
-        _world = new CityWorld(saved.Seed);
-        if (saved.Tiles is { Length: > 0 })
-            _world.TryRestoreTiles(saved.Tiles);
+        if(preview) saved = new CitySettings{ Layout=Districts.Any(x=>x.Id==previewLayout)?previewLayout!:"riverside" };
+        else if(initialSettings is not null) saved=initialSettings;
+        else if(_profileId=="legacy") saved=SettingsStore.Load();
+        else if(!SettingsStore.TryLoadProfile(_profileId,out saved)) throw new InvalidOperationException("Не удалось открыть выбранный город");
+        _cityName=saved.Name;
+        Title = $"Desktop City · {_cityName}";
+        _world = new CityWorld(saved.Seed,saved.Layout);
+        if (saved.Tiles is { Length: > 0 } && !_world.TryRestoreTiles(saved.Tiles))
+            throw new InvalidOperationException("Сохранённая карта не соответствует планировке города");
         _history = new CityEditHistory(_world);
         _sim = new CitySimulation(_world)
         {
@@ -96,6 +116,7 @@ public sealed class MainWindow : Window
         _buttonStyle = MakeButtonStyle();
 
         var layout = new Grid { Background = Back };
+        _workspace=layout;
         layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -107,7 +128,9 @@ public sealed class MainWindow : Window
         layout.Children.Add(body);
         Grid.SetRow(footer, 2);
         layout.Children.Add(footer);
-        Content = new Border { Background = Back, Padding = new Thickness(19, 12, 19, 9), Child = layout };
+        _root=new Grid{Background=Back};
+        _root.Children.Add(new Border { Background = Back, Padding = new Thickness(19, 12, 19, 9), Child = layout });
+        Content=_root;
 
         _view.SelectionChanged += (_, _) =>
         {
@@ -145,10 +168,11 @@ public sealed class MainWindow : Window
             _timer.Stop();
             _clock.Stop();
             ObserveRevision();
-            if (_dirty && !_preview) SaveCity(false);
+            if (_dirty && !_preview && !_switching) SaveCity(false);
         };
         PreviewKeyDown += OnKeyDown;
         RefreshHud();
+        if(preview && previewProfiles) ShowProfiles();
     }
 
     private FrameworkElement BuildHeader()
@@ -168,9 +192,12 @@ public sealed class MainWindow : Window
         var title = Label("Desktop City", 27, MainInk, FontWeights.Medium);
         title.FontFamily = new FontFamily("Georgia");
         names.Children.Add(title);
-        var sub = Label("МАЛЕНЬКИЙ ГОРОД · БОЛЬШАЯ ИСТОРИЯ", 10, Muted, FontWeights.SemiBold);
-        sub.Margin = new Thickness(1, 1, 0, 0);
-        names.Children.Add(sub);
+        var cityButton=ActionButton("",ShowProfiles,"Открыть список городов / создать новый");
+        var caption=Label($"{_cityName}  ·  МОИ ГОРОДА ▾",11,MainInk,FontWeights.SemiBold);
+        caption.MaxWidth=245;caption.TextTrimming=TextTrimming.CharacterEllipsis;
+        cityButton.Content=caption;cityButton.Padding=new Thickness(3,2,6,2);cityButton.MinHeight=20;
+        cityButton.HorizontalAlignment=HorizontalAlignment.Left;cityButton.Margin=new Thickness(0,0,0,0);
+        AutomationProperties.SetName(cityButton,"Мои города");names.Children.Add(cityButton);
         brand.Children.Add(names);
         grid.Children.Add(brand);
 
@@ -759,14 +786,14 @@ public sealed class MainWindow : Window
         }
     }
 
-    private void SaveCity(bool showStatus)
+    private bool SaveCity(bool showStatus)
     {
-        if (_preview) return;
+        if (_preview) return false;
         try
         {
             var settings = new CitySettings
             {
-                Seed = _world.Seed,
+                Seed = _world.Seed, Layout=_world.Layout, Name=_cityName,
                 Hour = (_sim.Hour % 24 + 24) % 24,
                 RealTime = _sim.RealTime,
                 Paused = _sim.Paused,
@@ -774,18 +801,198 @@ public sealed class MainWindow : Window
                 Zoom = _view.Zoom,
                 Tiles = _world.SnapshotTiles()
             };
-            bool saved = SettingsStore.Save(settings);
+            bool saved = SettingsStore.SaveProfile(_profileId,settings);
             if (saved) _dirty = false;
             if (showStatus) SetStatus(saved ? "Город сохранён на этом компьютере" : "Не удалось сохранить город");
+            return saved;
         }
         catch
         {
             if (showStatus) SetStatus("Не удалось сохранить город");
+            return false;
+        }
+    }
+
+    private static string DistrictTitle(string layout)=>Districts.FirstOrDefault(x=>x.Id==layout).Title??layout;
+
+    private void ShowProfiles()
+    {
+        if(_profilesOverlay is not null)return;
+        // The chooser is part of the window, not a second application.
+        var dismiss=new Border{Background=Ink("#9A333D36")};
+        var paper=new Grid{Background=Surface,Margin=new Thickness(25)};
+        paper.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
+        paper.RowDefinitions.Add(new RowDefinition{Height=new GridLength(1,GridUnitType.Star)});
+        paper.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
+        var head=new Grid{Margin=new Thickness(0,0,0,18)};
+        head.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});
+        head.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
+        var title=Label("Мои города",32,MainInk,FontWeights.Medium);title.FontFamily=new FontFamily("Georgia");head.Children.Add(title);
+        var close=ActionButton("Закрыть ×",CloseProfiles,"Вернуться в текущий город");Grid.SetColumn(close,1);head.Children.Add(close);
+        paper.Children.Add(head);
+
+        var body=new Grid();body.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(216)});
+        body.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});
+        var left=new Grid{Margin=new Thickness(0,0,18,0)};
+        left.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
+        left.RowDefinitions.Add(new RowDefinition{Height=new GridLength(1,GridUnitType.Star)});
+        var leftHeading=Label("СОХРАНЁННЫЕ  /  ЛОКАЛЬНО",10,Muted,FontWeights.SemiBold);leftHeading.Margin=new Thickness(0,0,0,8);left.Children.Add(leftHeading);
+        var cities=new StackPanel();
+        IReadOnlyList<CityProfileInfo> stored;
+        try
+        {
+            stored=_preview
+                ? new[]{ new CityProfileInfo("legacy","Первый город","riverside",42),
+                    new CityProfileInfo("sample-green","Зелёный берег","garden",73),
+                    new CityProfileInfo("sample-port","Старая гавань","harbor",42)}
+                : SettingsStore.ListProfiles();
+        }
+        catch{stored=Array.Empty<CityProfileInfo>();}
+        if(!stored.Any(x=>x.Id==_profileId))stored=stored.Prepend(new CityProfileInfo(_profileId,_cityName,_world.Layout,_world.Seed)).ToArray();
+        foreach(var city in stored)
+        {
+            bool current=city.Id==_profileId;
+            var row=ActionButton("",()=>OpenProfile(city.Id),current?"Текущий открытый город":"Сохранить текущие изменения и открыть выбранный город");
+            row.Padding=new Thickness(9,8,9,8);row.Margin=new Thickness(0,0,0,5);row.HorizontalContentAlignment=HorizontalAlignment.Stretch;
+            var info=new StackPanel{Width=175};
+            var name=Label(city.Name,14,MainInk,FontWeights.SemiBold);name.TextTrimming=TextTrimming.CharacterEllipsis;info.Children.Add(name);
+            var subtitle=Label(current?"ОТКРЫТ  ·  "+DistrictTitle(city.Layout):DistrictTitle(city.Layout),10,Muted);
+            subtitle.Margin=new Thickness(0,3,0,0);info.Children.Add(subtitle);
+            row.Content=info;row.IsEnabled=!current;
+            if(current){row.Background=Ink("#DCE4D4");row.BorderBrush=AccentDark;}
+            cities.Children.Add(row);
+        }
+        var scroll=new ScrollViewer{Content=cities,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled};Grid.SetRow(scroll,1);left.Children.Add(scroll);body.Children.Add(left);
+
+        var right=new StackPanel{Margin=new Thickness(18,0,0,0)};
+        right.Children.Add(Label("НОВЫЙ ГОРОД  /  ВЫБЕРИ ПЛАН",10,Muted,FontWeights.SemiBold));
+        var intro=Label("У каждого города своя карта и сохранения.",13,MainInk);intro.Margin=new Thickness(0,4,0,12);right.Children.Add(intro);
+        var plans=new UniformGrid{Rows=1,Columns=3};_layoutButtons.Clear();_chosenLayout="riverside";
+        foreach(var district in Districts)
+        {
+            var choice=ActionButton("",()=>ChooseLayout(district.Id),district.Description);
+            choice.Padding=new Thickness(0);choice.Margin=new Thickness(0,0,7,0);choice.HorizontalContentAlignment=HorizontalAlignment.Stretch;
+            var card=new StackPanel{MinWidth=128};
+            var image=new Image{Height=99,Stretch=Stretch.UniformToFill,ClipToBounds=true};
+            try{image.Source=DistrictThumbnail.Render(district.Id,42,14);}catch{}
+            var imageFrame=new Border{Height=99,Background=Ink("#D9E1D2"),Child=image,ClipToBounds=true};
+            card.Children.Add(imageFrame);
+            var text=new StackPanel{Margin=new Thickness(8,7,8,8)};
+            var label=Label(district.Title,14,MainInk,FontWeights.SemiBold);label.TextWrapping=TextWrapping.Wrap;text.Children.Add(label);
+            var description=Label(district.Description,10,Muted);description.TextWrapping=TextWrapping.Wrap;description.Margin=new Thickness(0,3,0,0);description.MinHeight=27;text.Children.Add(description);
+            card.Children.Add(text);choice.Content=card;plans.Children.Add(choice);_layoutButtons.Add(district.Id,choice);
+        }
+        right.Children.Add(plans);
+        var fieldLabel=Label("Название города",11,Muted,FontWeights.SemiBold);fieldLabel.Margin=new Thickness(0,15,0,4);right.Children.Add(fieldLabel);
+        _newCityName=new TextBox{Text=_preview?"Новый город":"",MaxLength=60,Padding=new Thickness(9,7,9,7),Background=SurfaceSoft,
+            BorderBrush=Line,BorderThickness=new Thickness(1),Foreground=MainInk,FontSize=14,MinHeight=36};
+        AutomationProperties.SetName(_newCityName,"Название нового города");right.Children.Add(_newCityName);
+        var create=ActionButton("Создать и открыть город",CreateCity,"Сохранить текущие изменения и создать отдельное локальное сохранение");
+        create.HorizontalAlignment=HorizontalAlignment.Left;create.Margin=new Thickness(0,11,0,0);
+        create.Background=AccentDark;create.Foreground=Accent;create.BorderBrush=AccentDark;right.Children.Add(create);
+        var rightScroll=new ScrollViewer{Content=right,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled};Grid.SetColumn(rightScroll,1);body.Children.Add(rightScroll);
+        var divider=new Border{Width=1,Background=Line,Margin=new Thickness(0,0,0,0),HorizontalAlignment=HorizontalAlignment.Left};Grid.SetColumn(divider,1);body.Children.Add(divider);
+        Grid.SetRow(body,1);paper.Children.Add(body);
+
+        _profileNotice=Label("При переходе несохранённые изменения текущего города будут сохранены.",12,Muted);
+        _profileNotice.TextWrapping=TextWrapping.Wrap;_profileNotice.Margin=new Thickness(0,14,0,0);
+        Grid.SetRow(_profileNotice,2);paper.Children.Add(_profileNotice);
+        var frame=new Border{Background=Surface,BorderBrush=AccentDark,BorderThickness=new Thickness(1),
+            MaxWidth=860,Height=510,Margin=new Thickness(24),HorizontalAlignment=HorizontalAlignment.Stretch,
+            VerticalAlignment=VerticalAlignment.Center,Child=paper};
+        dismiss.Child=frame;_profilesOverlay=dismiss;
+        _workspace.IsEnabled=false;_root.Children.Add(dismiss);
+        ChooseLayout(_chosenLayout);
+        if(!_preview)_newCityName.Focus();
+    }
+
+    private void ChooseLayout(string id)
+    {
+        if(!Districts.Any(x=>x.Id==id))return;
+        _chosenLayout=id;
+        foreach(var entry in _layoutButtons)
+        {
+            bool chosen=entry.Key==id;entry.Value.BorderBrush=chosen?AccentDark:Line;
+            entry.Value.BorderThickness=new Thickness(chosen?2:1);
+            entry.Value.Background=chosen?Ink("#E0E7D7"):SurfaceSoft;
+        }
+    }
+
+    private void CloseProfiles()
+    {
+        if(_profilesOverlay is null)return;
+        _root.Children.Remove(_profilesOverlay);_profilesOverlay=null;_profileNotice=null;_newCityName=null;_layoutButtons.Clear();
+        _workspace.IsEnabled=true;
+    }
+
+    private void ProfileProblem(string message)
+    {
+        if(_profileNotice is not null){_profileNotice.Text=message;_profileNotice.Foreground=Ink("#8C422C");}
+    }
+
+    private bool SaveBeforeSwitch()
+    {
+        ObserveRevision();
+        if(!_dirty)return true;
+        if(SaveCity(true))return true;
+        ProfileProblem("Не удалось сохранить текущий город. Переход отменён, изменения остались здесь.");
+        return false;
+    }
+
+    private void OpenProfile(string id)
+    {
+        if(_preview||_switching||id==_profileId)return;
+        if(!SettingsStore.TryLoadProfile(id,out var settings))
+        {ProfileProblem("Не удалось открыть сохранение. Текущий город не изменён.");return;}
+        if(!SaveBeforeSwitch())return;
+        SwitchProfile(id,settings);
+    }
+
+    private void CreateCity()
+    {
+        if(_preview||_switching||_newCityName is null)return;
+        string name=_newCityName.Text.Trim();
+        if(name.Length==0){ProfileProblem("Введи название нового города.");_newCityName.Focus();return;}
+        if(!SaveBeforeSwitch())return;
+        var settings=new CitySettings{ Seed=42, Name=name, Layout=_chosenLayout };
+        string? id=SettingsStore.CreateProfile(settings);
+        if(string.IsNullOrEmpty(id)){ProfileProblem("Не удалось создать отдельное сохранение. Текущий город не изменён.");return;}
+        SwitchProfile(id,settings);
+    }
+
+    private void SwitchProfile(string id,CitySettings settings)
+    {
+        var app=Application.Current;
+        if(app is null)return;
+        MainWindow? next=null;
+        try
+        {
+            next=new MainWindow(profileId:id,initialSettings:settings)
+            {
+                WindowStartupLocation=WindowStartupLocation.Manual,
+                Left=Left,Top=Top,Width=Width,Height=Height,WindowState=WindowState
+            };
+            _switching=true;
+            app.MainWindow=next;
+            next.Show();
+            Close(); // old instance retains its immutable profile id and is already saved
+        }
+        catch
+        {
+            app.MainWindow=this;_switching=false;
+            if(next is not null)next.Close();
+            ProfileProblem("Не удалось открыть новое окно. Текущий город не изменён.");
         }
     }
 
     private void OnKeyDown(object sender, KeyEventArgs e)
     {
+        if(_profilesOverlay is not null)
+        {
+            if(e.Key==Key.Escape){CloseProfiles();e.Handled=true;}
+            return; // do not edit the city or consume text input shortcuts behind the chooser
+        }
         if (e.Key == Key.S && (Keyboard.Modifiers & ModifierKeys.Control) != 0)
         {
             SaveCity(true);

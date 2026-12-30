@@ -88,7 +88,7 @@ public static class WallpaperExporter
     private static CityWorld SnapshotWorld(CityWorld world)
     {
         ArgumentNullException.ThrowIfNull(world);
-        var snapshot = new CityWorld(world.Seed);
+        var snapshot = new CityWorld(world.Seed, world.Layout);
         if (world.Width != snapshot.Width || world.Height != snapshot.Height ||
             !snapshot.TryRestoreTiles(world.SnapshotTiles()))
             throw new InvalidOperationException("Не удалось получить целостный снимок текущего города.");
@@ -120,6 +120,7 @@ public static class WallpaperExporter
             width = world.Width,
             height = world.Height,
             seed = world.Seed,
+            layout = world.Layout,
             imageWidth = ImageWidth,
             imageHeight = ImageHeight,
             originX = OriginX,
