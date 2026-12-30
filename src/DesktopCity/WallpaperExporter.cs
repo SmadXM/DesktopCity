@@ -41,7 +41,8 @@ public static class WallpaperExporter
 
     /// <summary>A fresh self-contained HTML wallpaper pack from the live town.
     /// Nothing is installed, selected, or modified in Wallpaper Engine.</summary>
-    public static string ExportPack(CityWorld world, string parentDirectory, string weather = "clear")
+    public static string ExportPack(CityWorld world, string parentDirectory, string weather = "clear",
+        string framing = "center", double wallpaperZoom = 1, int density = 100)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(parentDirectory);
         var snapshot = SnapshotWorld(world);
@@ -72,7 +73,8 @@ public static class WallpaperExporter
             WriteText(incomplete, "Экспорт не завершён. Не импортируйте эту папку в Wallpaper Engine, пока этот файл присутствует.\n", overwrite: false);
             File.Copy(html, Path.Combine(folder, "index.html"), overwrite: false);
             File.Copy(script, Path.Combine(folder, "city.js"), overwrite: false);
-            ExportSnapshot(snapshot, folder, overwrite: false, weather: weather);
+            ExportSnapshot(snapshot, folder, overwrite: false, weather: weather,
+                framing: framing, wallpaperZoom: wallpaperZoom, density: density);
             WriteText(Path.Combine(folder, "README_RU.txt"), PackReadme, overwrite: false);
             File.Delete(incomplete); // Only our exact marker, after every output is saved.
             return folder;
@@ -108,10 +110,14 @@ public static class WallpaperExporter
         "Экспорт не применяет обои автоматически, не меняет настройки Windows или Wallpaper Engine и ничего не публикует.\n" +
         "Последующие постройки в настольном приложении не меняют этот снимок: экспортируйте новый пакет при необходимости.\n";
 
-    private static void ExportSnapshot(CityWorld world, string folder, bool overwrite, string weather)
+    private static void ExportSnapshot(CityWorld world, string folder, bool overwrite, string weather,
+        string framing = "center", double wallpaperZoom = 1, int density = 100)
     {
         // A pack is a coherent snapshot: the same weather must reach all native art and metadata.
         weather = weather is "rain" or "snow" ? weather : "clear";
+        framing = framing is "left" or "right" ? framing : "center";
+        wallpaperZoom = double.IsFinite(wallpaperZoom) ? Math.Clamp(wallpaperZoom, .75, 1.25) : 1;
+        density = Math.Clamp(density, 25, 100);
         ExportGround(world, 12, Path.Combine(folder, "ground-day.png"), overwrite, weather);
         ExportGround(world, 0, Path.Combine(folder, "ground-night.png"), overwrite, weather);
         ExportObjects(world, 12, Path.Combine(folder, "objects-day.png"), overwrite, weather);
@@ -124,6 +130,9 @@ public static class WallpaperExporter
             seed = world.Seed,
             layout = world.Layout,
             weather,
+            framing,
+            wallpaperZoom,
+            density,
             imageWidth = ImageWidth,
             imageHeight = ImageHeight,
             originX = OriginX,

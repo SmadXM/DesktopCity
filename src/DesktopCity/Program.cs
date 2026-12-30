@@ -16,11 +16,11 @@ public static class Program
             catch(Exception e){Environment.ExitCode=1;try{File.WriteAllText(Path.Combine(args[1],"weather-error.txt"),e.ToString());}catch{}}
             app.Shutdown(Environment.ExitCode);return;
         }
-        if(args.Length==2&&args[0]=="--render-weather")
+        if(args.Length==2&&(args[0]=="--render-weather"||args[0]=="--render-export"))
         {
             try
             {
-                var view=(FrameworkElement)new MainWindow(preview:true,previewWeather:"snow").Content;
+                var view=(FrameworkElement)new MainWindow(preview:true,previewWeather:"snow",previewExport:args[0]=="--render-export").Content;
                 const int width=1600,height=900;
                 view.Measure(new Size(width,height));view.Arrange(new Rect(0,0,width,height));view.UpdateLayout();
                 var target=new RenderTargetBitmap(width,height,96,96,PixelFormats.Pbgra32);
@@ -49,6 +49,22 @@ public static class Program
             catch(Exception e){Environment.ExitCode=1;try{File.WriteAllText(Path.Combine(args[1],"life-error.txt"),e.ToString());}catch{}}
             app.Shutdown(Environment.ExitCode);return;
         }
+        if(args.Length==2&&args[0]=="--export-framed")
+        {
+            try
+            {
+                Directory.CreateDirectory(args[1]);
+                string path=WallpaperExporter.ExportPack(new CityWorld(42,"harbor"),args[1],"rain","right",.9,50);
+                File.WriteAllText(Path.Combine(args[1],"framed-pack-path.txt"),path);
+                using var meta=System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(path,"world.json")));
+                var r=meta.RootElement;
+                if(r.GetProperty("framing").GetString()!="right"||r.GetProperty("wallpaperZoom").GetDouble()!=.9||r.GetProperty("density").GetInt32()!=50||r.GetProperty("weather").GetString()!="rain")throw new InvalidOperationException("Framing metadata mismatch");
+                Environment.ExitCode=0;
+            }
+            catch(Exception e){Environment.ExitCode=1;try{File.WriteAllText(Path.Combine(args[1],"framed-error.txt"),e.ToString());}catch{}}
+            app.Shutdown(Environment.ExitCode);return;
+        }
+
         if(args.Length==2&&args[0]=="--export-demo")
         {
             try

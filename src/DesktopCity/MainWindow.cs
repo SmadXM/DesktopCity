@@ -35,6 +35,11 @@ public sealed class MainWindow : Window
     private readonly string _profileId, _cityName;
     private Grid _root=null!, _workspace=null!;
     private Border? _profilesOverlay;
+    private Border? _exportOverlay;
+    private string _wallpaperFraming = "center";
+    private double _wallpaperZoom = 1;
+    private int _wallpaperDensity = 100;
+    private bool _exportInProgress;
     private TextBlock? _profileNotice;
     private TextBox? _newCityName;
     private string _chosenLayout="riverside";
@@ -72,7 +77,7 @@ public sealed class MainWindow : Window
     private double _hudElapsed;
 
     public MainWindow(bool preview = false, bool previewEditor = false, string? previewLayout=null,
-        bool previewProfiles=false, string profileId="legacy", CitySettings? initialSettings=null, string? previewWeather=null)
+        bool previewProfiles=false, string profileId="legacy", CitySettings? initialSettings=null, string? previewWeather=null, bool previewExport=false)
     {
         _preview = preview;
         _profileId = preview ? "legacy" : profileId;
@@ -174,7 +179,8 @@ public sealed class MainWindow : Window
         };
         PreviewKeyDown += OnKeyDown;
         RefreshHud();
-        if(preview && previewProfiles) ShowProfiles();
+        if(preview && previewExport) ShowExportOptions();
+        else if(preview && previewProfiles) ShowProfiles();
     }
 
     private FrameworkElement BuildHeader()
@@ -783,6 +789,148 @@ public sealed class MainWindow : Window
     private void ExportWallpaper()
     {
         if (_preview || !IsLoaded || !_exportButton.IsEnabled) return;
+        ShowExportOptions();
+    }
+
+    private void ShowExportOptions()
+    {
+        if (_exportOverlay is not null || _profilesOverlay is not null) return;
+        var shade = new Border { Background = Ink("#A0333D36") };
+        var paper = new Grid { Margin = new Thickness(23, 18, 23, 17) };
+        paper.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        paper.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        paper.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        var header = new Grid { Margin = new Thickness(0, 0, 0, 14) };
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var names = new StackPanel();
+        names.Children.Add(Label("ОБОИ  /  ЛОКАЛЬНЫЙ ЭКСПОРТ", 10, Muted, FontWeights.SemiBold));
+        var title = Label("Город на рабочем столе", 29, MainInk, FontWeights.Medium);
+        title.FontFamily = new FontFamily("Georgia"); title.Margin = new Thickness(0, 3, 0, 0);
+        names.Children.Add(title);
+        header.Children.Add(names);
+        var close = ActionButton("Закрыть ×", CloseExportOptions, "Вернуться к редактированию города");
+        close.VerticalAlignment = VerticalAlignment.Center;
+        Grid.SetColumn(close, 1); header.Children.Add(close);
+        paper.Children.Add(header);
+
+        var body = new Grid();
+        body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(245) });
+        var composition = new StackPanel { Margin = new Thickness(0, 0, 17, 0) };
+        var livePreview = new WallpaperCompositionPreview(_world, _sim.Hour, _view.Weather)
+        {
+            Height = 219, Framing = _wallpaperFraming, WallpaperZoom = _wallpaperZoom
+        };
+        var previewFrame = new Border { Background = Back, BorderBrush = Line, BorderThickness = new Thickness(1),
+            Child = livePreview, ClipToBounds = true };
+        composition.Children.Add(previewFrame);
+        var sampleCaption = Label("КОМПОЗИЦИЯ · ПРЕДПРОСМОТР КАРТЫ БЕЗ ДВИЖЕНИЯ", 9.5, Muted, FontWeights.SemiBold);
+        sampleCaption.Margin = new Thickness(0, 8, 0, 0);
+        sampleCaption.TextWrapping = TextWrapping.Wrap;
+        composition.Children.Add(sampleCaption);
+        var context = Label($"{_cityName} · {WeatherName(_view.Weather)}", 13, MainInk, FontWeights.SemiBold);
+        context.Margin = new Thickness(0, 7, 0, 2); context.TextTrimming = TextTrimming.CharacterEllipsis;
+        composition.Children.Add(context);
+        var explains = Label("Формат экрана может изменить свободное место по краям. Текущие постройки сохранятся в обоях.", 11, Muted);
+        explains.TextWrapping = TextWrapping.Wrap;
+        composition.Children.Add(explains);
+        body.Children.Add(composition);
+
+        var options = new StackPanel { Margin = new Thickness(15, 0, 0, 0) };
+        var layoutTitle = Label("Расположение", 19, MainInk, FontWeights.Medium);
+        layoutTitle.FontFamily = new FontFamily("Georgia"); options.Children.Add(layoutTitle);
+        var alignmentHint = Label("Оставь место под рабочие ярлыки.", 11, Muted);
+        alignmentHint.TextWrapping = TextWrapping.Wrap; alignmentHint.Margin = new Thickness(0, 3, 0, 7);
+        options.Children.Add(alignmentHint);
+        var alignments = new UniformGrid { Rows = 1, Columns = 3 };
+        var buttons = new Dictionary<string, Button>(StringComparer.Ordinal);
+        void ApplyFraming(string id)
+        {
+            _wallpaperFraming = id;
+            foreach (var pair in buttons) SetActive(pair.Value, pair.Key == id);
+            livePreview.Framing = id; livePreview.InvalidateVisual();
+        }
+        foreach (var pair in new[] { (Id:"left", Caption:"Слева"), (Id:"center", Caption:"Центр"), (Id:"right", Caption:"Справа") })
+        {
+            var id = pair.Id;
+            var button = ActionButton(pair.Caption, () => ApplyFraming(id), $"Положение города: {pair.Caption.ToLowerInvariant()}");
+            button.Padding = new Thickness(4, 6, 4, 6);
+            button.Margin = new Thickness(0, 0, 3, 0);
+            buttons.Add(id, button); alignments.Children.Add(button);
+        }
+        options.Children.Add(alignments); ApplyFraming(_wallpaperFraming);
+
+        var zoomRow = new Grid { Margin = new Thickness(0, 17, 0, 3) };
+        zoomRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        zoomRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        zoomRow.Children.Add(Label("Масштаб города", 13, MainInk, FontWeights.SemiBold));
+        var zoomValue = Label($"{_wallpaperZoom * 100:0}%", 13, AccentDark, FontWeights.SemiBold);
+        Grid.SetColumn(zoomValue, 1); zoomRow.Children.Add(zoomValue); options.Children.Add(zoomRow);
+        var zoom = new Slider { Minimum = .75, Maximum = 1.25, Value = _wallpaperZoom,
+            TickFrequency = .05, SmallChange = .05, LargeChange = .1, IsSnapToTickEnabled = true, Height = 25,
+            Foreground = AccentDark, ToolTip = "Масштаб города в отдельном пакете обоев" };
+        AutomationProperties.SetName(zoom, "Масштаб города в обоях");
+        zoom.ValueChanged += (_, e) =>
+        {
+            _wallpaperZoom = e.NewValue;
+            zoomValue.Text = $"{e.NewValue * 100:0}%";
+            livePreview.WallpaperZoom = e.NewValue; livePreview.InvalidateVisual();
+        };
+        options.Children.Add(zoom);
+
+        var densityRow = new Grid { Margin = new Thickness(0, 14, 0, 3) };
+        densityRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        densityRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        densityRow.Children.Add(Label("Люди и машины", 13, MainInk, FontWeights.SemiBold));
+        var densityValue = Label($"{_wallpaperDensity}%", 13, AccentDark, FontWeights.SemiBold);
+        Grid.SetColumn(densityValue, 1); densityRow.Children.Add(densityValue); options.Children.Add(densityRow);
+        var density = new Slider { Minimum = 25, Maximum = 100, Value = _wallpaperDensity,
+            TickFrequency = 25, SmallChange = 25, LargeChange = 25, IsSnapToTickEnabled = true, Height = 25,
+            Foreground = AccentDark, ToolTip = "Доля движущихся людей и машин в обоях" };
+        AutomationProperties.SetName(density, "Плотность людей и транспорта");
+        density.ValueChanged += (_, e) => { _wallpaperDensity = (int)Math.Round(e.NewValue); densityValue.Text = $"{_wallpaperDensity}%"; };
+        options.Children.Add(density);
+        var densityHint = Label("Меньше движения — спокойнее фон. В редакторе количество жителей не меняется.", 11, Muted);
+        densityHint.TextWrapping = TextWrapping.Wrap; densityHint.Margin = new Thickness(0, 3, 0, 0); options.Children.Add(densityHint);
+        var reset = ActionButton("По умолчанию", () => { ApplyFraming("center"); zoom.Value = 1; density.Value = 100; }, "Сбросить параметры обоев");
+        reset.HorizontalAlignment = HorizontalAlignment.Left; reset.Margin = new Thickness(0, 11, 0, 0); options.Children.Add(reset);
+        Grid.SetColumn(options, 1); body.Children.Add(options);
+        var divider = new Border { Width = 1, Background = Line, HorizontalAlignment = HorizontalAlignment.Left };
+        Grid.SetColumn(divider, 1); body.Children.Add(divider);
+        var bodyScroll = new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        Grid.SetRow(bodyScroll, 1); paper.Children.Add(bodyScroll);
+
+        var footer = new Grid { Margin = new Thickness(0, 12, 0, 0) };
+        footer.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        footer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var note = Label("Экспорт создаст отдельную папку. Импорт в Wallpaper Engine — вручную.", 11, Muted);
+        note.TextWrapping = TextWrapping.Wrap; note.VerticalAlignment = VerticalAlignment.Center; note.Margin = new Thickness(0, 0, 12, 0);
+        footer.Children.Add(note);
+        var next = ActionButton("Выбрать папку →", ExportConfiguredWallpaper, "Сначала выбрать папку, затем создать отдельный пакет");
+        next.Background = AccentDark; next.Foreground = Accent; next.BorderBrush = AccentDark;
+        Grid.SetColumn(next, 1); footer.Children.Add(next);
+        Grid.SetRow(footer, 2); paper.Children.Add(footer);
+
+        var panel = new Border { Background = Surface, BorderBrush = AccentDark, BorderThickness = new Thickness(1),
+            MaxWidth = 750, Height = 463, Margin = new Thickness(20), HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Center, Child = paper };
+        shade.Child = panel; _exportOverlay = shade; _workspace.IsEnabled = false; _root.Children.Add(shade);
+        if (!_preview) close.Focus();
+    }
+
+    private void CloseExportOptions()
+    {
+        if (_exportOverlay is null) return;
+        _root.Children.Remove(_exportOverlay); _exportOverlay = null;
+        _workspace.IsEnabled = true;
+    }
+
+    private void ExportConfiguredWallpaper()
+    {
+        if (_preview || !IsLoaded || _exportOverlay is null || _exportInProgress) return;
+        _exportInProgress = true;
         _exportButton.IsEnabled = false;
         try
         {
@@ -791,11 +939,12 @@ public sealed class MainWindow : Window
                 Title = "Куда экспортировать текущий город (включая несохранённые изменения)?",
                 Multiselect = false
             };
-            // Only a deliberate user action and an existing selected parent directory
-            // may create a new pack. Export the live world, not a loaded save.
+            // No writes until the user explicitly selects an existing directory.
             if (dialog.ShowDialog(this) != true) return;
+            CloseExportOptions();
             _exportButton.Content = "Экспорт…";
-            string path = WallpaperExporter.ExportPack(_world, dialog.FolderName, _view.Weather);
+            string path = WallpaperExporter.ExportPack(_world, dialog.FolderName, _view.Weather,
+                _wallpaperFraming, _wallpaperZoom, _wallpaperDensity);
             SetStatus($"Обои экспортированы: {path}");
             const string importHint = "В Wallpaper Engine открой Редактор обоев → Создать обои и выбери index.html из этой папки. Применить можно вручную после предпросмотра.";
             _status.ToolTip = path + "\n" + importHint;
@@ -813,9 +962,63 @@ public sealed class MainWindow : Window
         {
             _exportButton.Content = "Экспорт обоев";
             _exportButton.IsEnabled = true;
+            _exportInProgress = false;
         }
     }
 
+    // Native art sampled from the actual live city, with no simulation or file IO.
+    // A static framing illustration, not a claim to be the web renderer itself.
+    private sealed class WallpaperCompositionPreview : FrameworkElement
+    {
+        private readonly DrawingGroup _map;
+        private readonly double _hour;
+        private readonly string _weather;
+        public string Framing { get; set; } = "center";
+        public double WallpaperZoom { get; set; } = 1;
+
+        public WallpaperCompositionPreview(CityWorld world, double hour, string weather)
+        {
+            _hour = double.IsFinite(hour) ? hour : 14; _weather = weather;
+            _map = new DrawingGroup();
+            var camera = new IsoCamera(640, 90, 1);
+            using (var dc = _map.Open())
+            {
+                for (int y = 0; y < world.Height; y++)
+                for (int x = 0; x < world.Width; x++)
+                    CityArt.DrawGround(dc, world, camera, x, y, _hour, _weather);
+                for (int depth = 0; depth < world.Width + world.Height - 1; depth++)
+                for (int x = 0; x < world.Width; x++)
+                {
+                    int y = depth - x;
+                    if (y >= 0 && y < world.Height)
+                        CityArt.DrawObjects(dc, world, camera, x, y, _hour, false, _weather);
+                }
+            }
+            _map.Freeze();
+            ClipToBounds = true;
+        }
+
+        protected override void OnRender(DrawingContext dc)
+        {
+            base.OnRender(dc);
+            if (ActualWidth < 2 || ActualHeight < 2) return;
+            var rect = new Rect(0, 0, ActualWidth, ActualHeight);
+            MotionArt.DrawBackdrop(dc, rect, _hour, _weather);
+            bool side = Framing is "left" or "right";
+            double scale = Math.Min(ActualWidth * (side ? .79 : .975) / 1280,
+                ActualHeight * (side ? .95 : .98) / 740) * WallpaperZoom;
+            double spare = ActualWidth - 1280 * scale;
+            double margin = Math.Max(0, Math.Min(ActualWidth * .025, spare * .5));
+            double offsetX = spare < 0 || !side ? spare / 2 : Framing == "left" ? margin : spare - margin;
+            double offsetY = (ActualHeight - 740 * scale) / 2;
+            dc.PushClip(new RectangleGeometry(rect));
+            dc.PushTransform(new MatrixTransform(scale, 0, 0, scale, offsetX, offsetY));
+            dc.DrawDrawing(_map);
+            dc.Pop();
+            MotionArt.DrawAtmosphere(dc, rect, _hour);
+            dc.Pop();
+        }
+    }
     private bool SaveCity(bool showStatus)
     {
         if (_preview) return false;
@@ -1018,6 +1221,7 @@ public sealed class MainWindow : Window
 
     private void OnKeyDown(object sender, KeyEventArgs e)
     {
+        if (_exportOverlay is not null) { if (e.Key == Key.Escape) { CloseExportOptions(); e.Handled = true; } return; }
         if(_profilesOverlay is not null)
         {
             if(e.Key==Key.Escape){CloseProfiles();e.Handled=true;}

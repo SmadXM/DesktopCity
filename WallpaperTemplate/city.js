@@ -6,7 +6,7 @@
   const status = document.getElementById("status");
   const ctx = canvas.getContext("2d", { alpha: false, desynchronized: true });
   const MAX_FPS = 30;
-  const settings = { fps: 24, useRealTime: true, hour: 18.5, paused: false };
+  const settings = { fps: 24, useRealTime: true, hour: 18.5, paused: false, framing: null, wallpaperZoom: null, density: null };
   let pausedByHost = false;
   let loaded = null, movers = null;
   let frameId = 0, lastFrame = 0, viewW = 0, viewH = 0, dpr = 1;
@@ -40,6 +40,16 @@
   };
   const normalizeWeather = value => value === "rain" || value === "snow" ? value : "clear";
   const wrap01 = value => value - Math.floor(value);
+  const normalizeFraming = value => value === "left" || value === "right" ? value : "center";
+  const normalizeZoom = value => typeof value === "number" && finite(value) ? clamp(value,.75,1.25) : 1;
+  const normalizeDensity = value => typeof value === "number" && finite(value) ? clamp(Math.round(value),25,100) : 100;
+  function visibleAtDensity(a, density) {
+    if(density>=100)return true;
+    // Stable actor ID hash means moving agents do not flicker or affect simulation.
+    let n=Math.imul((a.id+1)^loaded.world.seed,0x9e3779b9);
+    n^=n>>>16;n=Math.imul(n,0x7feb352d);n^=n>>>15;
+    return (n>>>0)%100<density;
+  }
 
   function readProp(props, names) {
     for (const name of names) {
@@ -63,6 +73,13 @@
     if (h !== undefined && finite(Number(h))) settings.hour = normHour(Number(h));
     const p = readProp(properties, ["paused", "pause"]);
     if (typeof p === "boolean") settings.paused = p;
+    const framing = readProp(properties,["framing","wallpaperframing"]);
+    if(framing === "center" || framing === "left" || framing === "right") settings.framing=framing;
+    const zoom = readProp(properties,["wallpaperzoom","wallpaperZoom","zoom"]);
+    if(zoom !== undefined && finite(Number(zoom)))settings.wallpaperZoom=normalizeZoom(Number(zoom));
+    const density = readProp(properties,["density","motiondensity","motionDensity"]);
+    if(density !== undefined && finite(Number(density)))settings.density=normalizeDensity(Number(density));
+    sizeCanvas();
     refresh();
   }
   // Wallpaper Engine's General and User callbacks are optional; regular
@@ -151,9 +168,18 @@
     if (loaded) {
       // Preserve the entire city on ultrawide and narrow monitors, with a
       // comfortable margin. No pointer-following or icon interaction.
-      targetScale = Math.min((w*.975)/loaded.world.imageWidth, (h*.98)/loaded.world.imageHeight);
-      offsetX=(w-loaded.world.imageWidth*targetScale)/2;
-      offsetY=(h-loaded.world.imageHeight*targetScale)/2;
+      const world=loaded.world;
+      const framing=settings.framing ?? world.framing;
+      const zoom=settings.wallpaperZoom ?? world.wallpaperZoom;
+      const wide=framing==="center"?.975:.79;
+      const tall=framing==="center"?.98:.95;
+      targetScale=Math.min(w*wide/world.imageWidth,h*tall/world.imageHeight)*zoom;
+      const spare=w-world.imageWidth*targetScale;
+      const margin=Math.max(0,Math.min(w*.025,spare*.5));
+      // Side framing reserves icon space on the opposite side. If the user
+      // explicitly zooms beyond fit, center the overflow rather than hiding one edge.
+      offsetX=spare<0||framing==="center"?spare*.5:framing==="left"?margin:spare-margin;
+      offsetY=(h-world.imageHeight*targetScale)/2;
     }
   }
   window.addEventListener("resize", () => { sizeCanvas(); if(initialReady && !errorState) draw(); }, {passive:true});
@@ -227,7 +253,8 @@
       world.tiles.some(t => !t || !kinds.has(t.kind) || !Number.isInteger(t.level) ||
         t.level < 1 || t.level > 4 || !Number.isInteger(t.variant) || t.variant < 0 || t.variant > 7))
       throw new Error("Некорректные клетки карты");
-    return {...world,weather:normalizeWeather(world.weather)};
+    return {...world,weather:normalizeWeather(world.weather),
+      framing:normalizeFraming(world.framing),wallpaperZoom:normalizeZoom(world.wallpaperZoom),density:normalizeDensity(world.density)};
   }
   function validateImage(img,w,h,name) {
     if (img.naturalWidth!==w || img.naturalHeight!==h)
@@ -302,7 +329,9 @@
     const w=loaded.world;
     ctx.drawImage(mixedGround,0,0);
     for(const list of loaded.buckets) list.length=0;
+    const motionDensity=settings.density ?? w.density;
     for(const a of movers.visible) {
+      if(!visibleAtDensity(a,motionDensity))continue;
       const x=Math.floor(a.x),y=Math.floor(a.y);
       if(x>=0 && x<w.width && y>=0 && y<w.height)
         loaded.buckets[y*w.width+x].push(a);
