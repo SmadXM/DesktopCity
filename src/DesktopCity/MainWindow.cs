@@ -15,14 +15,21 @@ namespace DesktopCity;
 
 public sealed class MainWindow : Window
 {
-    private static readonly Brush Back = Ink("#10181F");
-    private static readonly Brush Surface = Ink("#18242C");
-    private static readonly Brush SurfaceSoft = Ink("#1E2C34");
-    private static readonly Brush Line = Ink("#34424A");
-    private static readonly Brush MainInk = Ink("#EDF1E8");
-    private static readonly Brush Muted = Ink("#A8B6B7");
-    private static readonly Brush Accent = Ink("#A0D1BA");
-    private static readonly Brush AccentDark = Ink("#315A4F");
+    private static readonly Brush Back = Ink("#E9E4D7");
+    private static readonly Brush Surface = Ink("#F7F1E4");
+    private static readonly Brush SurfaceSoft = Ink("#EEE8D9");
+    private static readonly Brush Line = Ink("#CFC8B7");
+    private static readonly Brush MainInk = Ink("#303D37");
+    private static readonly Brush Muted = Ink("#6D786D");
+    private static readonly Brush Accent = Ink("#F9F4DF");
+    private static readonly Brush AccentDark = Ink("#426B56");
+
+    private static readonly string[] HomeNames = { "Таунхаус", "Вилла с портиком", "Дом с мансардой", "Дом с террасой",
+        "Узкий коттедж", "Дом с эркером", "Апартаменты", "Дуплекс" };
+    private static readonly string[] ShopNames = { "Бистро", "Торговый киоск", "Крытый рынок", "Бутик",
+        "Старая лавка", "Угловая пекарня", "Ресторан с террасой", "Торговый павильон" };
+    private static readonly string[] OfficeNames = { "Кирпичный корпус", "Стеклянная башня", "Ступенчатый офис", "Ленточное остекление",
+        "Башня с пристройкой", "Часовая башня", "Офис с атриумом", "Два корпуса" };
 
     private readonly bool _preview;
     private readonly CityWorld _world;
@@ -41,6 +48,10 @@ public sealed class MainWindow : Window
         _upgradeButton = null!, _saveButton = null!, _exportButton = null!,
         _undoButton = null!, _redoButton = null!, _variantPrevious = null!, _variantNext = null!;
     private Slider _hourSlider = null!;
+    private Border _selectionPreview = null!;
+    private Image _selectionImage = null!;
+    private TextBlock _styleName = null!;
+    private (int X, int Y, int Revision, int Light)? _thumbnailKey;
     private bool _syncing, _dirty, _started;
     private int _lastRevision;
     private double _hudElapsed;
@@ -84,7 +95,7 @@ public sealed class MainWindow : Window
         _lastRevision = _world.Revision;
         _buttonStyle = MakeButtonStyle();
 
-        var layout = new Grid { Margin = new Thickness(18, 12, 18, 14) };
+        var layout = new Grid { Background = Back };
         layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -96,7 +107,7 @@ public sealed class MainWindow : Window
         layout.Children.Add(body);
         Grid.SetRow(footer, 2);
         layout.Children.Add(footer);
-        Content = layout;
+        Content = new Border { Background = Back, Padding = new Thickness(19, 12, 19, 9), Child = layout };
 
         _view.SelectionChanged += (_, _) =>
         {
@@ -142,84 +153,83 @@ public sealed class MainWindow : Window
 
     private FrameworkElement BuildHeader()
     {
-        var grid = new Grid { Margin = new Thickness(0, 0, 0, 14) };
+        var grid = new Grid { Margin = new Thickness(0, 0, 0, 11) };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var brand = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         var logo = new Border
         {
-            Width = 42, Height = 42, CornerRadius = new CornerRadius(11),
-            Background = AccentDark, BorderBrush = Ink("#49796A"),
-            BorderThickness = new Thickness(1), Margin = new Thickness(0, 0, 11, 0),
-            Child = new TextBlock
-            {
-                Text = "DC", FontSize = 15, FontWeight = FontWeights.Bold,
-                Foreground = Accent, VerticalAlignment = VerticalAlignment.Center,
-                HorizontalAlignment = HorizontalAlignment.Center
-            }
+            Width = 48, Height = 48, CornerRadius = new CornerRadius(3),
+            Background = AccentDark, Margin = new Thickness(0, 0, 12, 0),
+            Child = new Viewbox { Width = 31, Height = 31, Child = ToolGlyph("city", Accent) }
         };
         brand.Children.Add(logo);
         var names = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        names.Children.Add(Label("Desktop City", 23, MainInk, FontWeights.SemiBold));
-        var sub = Label("ЖИВОЙ КВАРТАЛ    /    РЕДАКТОР КВАРТАЛА", 10, Muted, FontWeights.SemiBold);
-        sub.Margin = new Thickness(0, 3, 0, 0);
+        var title = Label("Desktop City", 27, MainInk, FontWeights.Medium);
+        title.FontFamily = new FontFamily("Georgia");
+        names.Children.Add(title);
+        var sub = Label("МАЛЕНЬКИЙ ГОРОД · БОЛЬШАЯ ИСТОРИЯ", 10, Muted, FontWeights.SemiBold);
+        sub.Margin = new Thickness(1, 1, 0, 0);
         names.Children.Add(sub);
         brand.Children.Add(names);
         grid.Children.Add(brand);
 
         var actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        var timePanel = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 15, 0) };
-        _timeLabel = Label("", 21, MainInk, FontWeights.SemiBold);
+        var timePanel = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 19, 0) };
+        _timeLabel = Label("", 23, MainInk, FontWeights.Medium);
+        _timeLabel.FontFamily = new FontFamily("Georgia");
         _timeLabel.HorizontalAlignment = HorizontalAlignment.Right;
         timePanel.Children.Add(_timeLabel);
-        _weatherLabel = Label("", 11, Accent, FontWeights.SemiBold);
+        _weatherLabel = Label("", 11, Muted);
         _weatherLabel.HorizontalAlignment = HorizontalAlignment.Right;
         timePanel.Children.Add(_weatherLabel);
         actions.Children.Add(timePanel);
         _undoButton = ActionButton("↶", () => ChangeHistory(false), "Отменить последнее изменение участка · Ctrl + Z");
         _undoButton.MinWidth = 34;
-        _undoButton.Padding = new Thickness(7, 6, 7, 6);
-        _undoButton.FontSize = 17;
-        _undoButton.Margin = new Thickness(0, 0, 4, 0);
+        _undoButton.FontSize = 19;
+        _undoButton.Margin = new Thickness(0, 0, 3, 0);
         AutomationProperties.SetName(_undoButton, "Отменить изменение");
         actions.Children.Add(_undoButton);
         _redoButton = ActionButton("↷", () => ChangeHistory(true), "Вернуть отменённое изменение · Ctrl + Y / Ctrl + Shift + Z");
         _redoButton.MinWidth = 34;
-        _redoButton.Padding = new Thickness(7, 6, 7, 6);
-        _redoButton.FontSize = 17;
-        _redoButton.Margin = new Thickness(0, 0, 10, 0);
+        _redoButton.FontSize = 19;
+        _redoButton.Margin = new Thickness(0, 0, 12, 0);
         AutomationProperties.SetName(_redoButton, "Повторить изменение");
         actions.Children.Add(_redoButton);
+        _exportButton = ActionButton("Экспорт обоев", ExportWallpaper,
+            "Создать пакет текущего города, включая несохранённые изменения, для ручного импорта в Wallpaper Engine");
+        _exportButton.Margin = new Thickness(0, 0, 6, 0);
+        actions.Children.Add(_exportButton);
         _saveButton = ActionButton("Сохранить", () => SaveCity(true), "Ctrl + S · сохраняет город и настройки");
-        _saveButton.MinWidth = 104;
+        _saveButton.MinWidth = 100;
         _saveButton.Background = AccentDark;
-        _saveButton.BorderBrush = Ink("#528371");
+        _saveButton.Foreground = Accent;
+        _saveButton.BorderBrush = AccentDark;
         actions.Children.Add(_saveButton);
         Grid.SetColumn(actions, 1);
         grid.Children.Add(actions);
         return grid;
     }
-
     private FrameworkElement BuildBody()
     {
         var grid = new Grid();
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(228) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(245) });
         var scene = new Grid { ClipToBounds = true, Background = Ink("#1A2A36") };
         scene.Children.Add(_view);
         var chip = new Border
         {
-            Padding = new Thickness(11, 8, 11, 8), Background = Ink("#D91D3039"), BorderBrush = Ink("#4D6470"),
-            BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(9),
+            Padding = new Thickness(13, 9, 13, 9), Background = Ink("#EFF7F1E4"), BorderBrush = Line,
+            BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(2),
             HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
             Margin = new Thickness(14), IsHitTestVisible = false,
-            Child = Label("КВАРТАЛ  01", 11, MainInk, FontWeights.SemiBold)
+            Child = Label("ПЛАН  /  КВАРТАЛ 01", 11, MainInk, FontWeights.SemiBold)
         };
         scene.Children.Add(chip);
         var hint = new Border
         {
-            Padding = new Thickness(10, 7, 10, 7), Background = Ink("#B91D3039"),
-            CornerRadius = new CornerRadius(7), HorizontalAlignment = HorizontalAlignment.Left,
+            Padding = new Thickness(10, 7, 10, 7), Background = Ink("#EAF7F1E4"),
+            CornerRadius = new CornerRadius(2), HorizontalAlignment = HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(14),
             IsHitTestVisible = false, Child = Label("Выбери участок на карте  ·  Колесо — масштаб", 11, MainInk)
         };
@@ -227,7 +237,7 @@ public sealed class MainWindow : Window
         var viewport = new Border
         {
             Background = Surface, BorderBrush = Line, BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(13), Child = scene, ClipToBounds = true
+            CornerRadius = new CornerRadius(3), Child = scene, ClipToBounds = true
         };
         grid.Children.Add(viewport);
         var panel = BuildSidebar();
@@ -238,18 +248,23 @@ public sealed class MainWindow : Window
 
     private FrameworkElement BuildSidebar()
     {
-        var content = new StackPanel();
-        var populationCard = new StackPanel();
-        populationCard.Children.Add(Label("ГОРОД", 11, Muted, FontWeights.SemiBold));
-        _populationLabel = Label("", 26, Accent, FontWeights.SemiBold);
-        _populationLabel.Margin = new Thickness(0, 6, 0, 0);
-        populationCard.Children.Add(_populationLabel);
-        populationCard.Children.Add(Label("жителей", 12, Muted));
-        var stats = new Grid { Margin = new Thickness(0, 13, 0, 0) };
+        var content = new StackPanel { Margin = new Thickness(13, 0, 0, 0) };
+        var populationCard = new StackPanel { Margin = new Thickness(12, 10, 12, 12) };
+        populationCard.Children.Add(Label("СЕЙЧАС В ГОРОДЕ", 10, Muted, FontWeights.SemiBold));
+        var populationRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 5, 0, 0) };
+        _populationLabel = Label("", 31, MainInk, FontWeights.Medium);
+        _populationLabel.FontFamily = new FontFamily("Georgia");
+        populationRow.Children.Add(_populationLabel);
+        var inhabitants = Label("жителей", 12, Muted);
+        inhabitants.Margin = new Thickness(7, 0, 0, 5);
+        inhabitants.VerticalAlignment = VerticalAlignment.Bottom;
+        populationRow.Children.Add(inhabitants);
+        populationCard.Children.Add(populationRow);
+        var stats = new Grid { Margin = new Thickness(0, 11, 0, 0) };
         stats.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         stats.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        _trafficLabel = Label("", 19, MainInk, FontWeights.SemiBold);
-        _pedestriansLabel = Label("", 19, MainInk, FontWeights.SemiBold);
+        _trafficLabel = Label("", 18, MainInk, FontWeights.Medium);
+        _pedestriansLabel = Label("", 18, MainInk, FontWeights.Medium);
         var traffic = new StackPanel();
         traffic.Children.Add(_trafficLabel);
         traffic.Children.Add(Label("машин", 11, Muted));
@@ -260,16 +275,15 @@ public sealed class MainWindow : Window
         Grid.SetColumn(pedestrians, 1);
         stats.Children.Add(pedestrians);
         populationCard.Children.Add(stats);
-        _exportButton = ActionButton("Экспорт обоев", ExportWallpaper,
-            "Создать отдельный пакет текущего города, включая несохранённые изменения, для ручного импорта в Wallpaper Engine");
-        _exportButton.Margin = new Thickness(0, 12, 0, 0);
-        populationCard.Children.Add(_exportButton);
-        content.Children.Add(Card(populationCard, new Thickness(12, 0, 0, 10)));
+        content.Children.Add(populationCard);
+        content.Children.Add(Rule());
 
-        var tools = new StackPanel();
-        tools.Children.Add(Label("СТРОИТЕЛЬСТВО", 11, Muted, FontWeights.SemiBold));
-        _selectButton = ActionButton("Обзор", () => ChooseTool(null), "Выбор участка, без строительства");
-        _selectButton.Margin = new Thickness(0, 8, 0, 5);
+        var tools = new StackPanel { Margin = new Thickness(12, 12, 12, 12) };
+        var toolsTitle = Label("Строительство", 21, MainInk, FontWeights.Medium);
+        toolsTitle.FontFamily = new FontFamily("Georgia");
+        tools.Children.Add(toolsTitle);
+        _selectButton = ActionButton("Обзор карты", () => ChooseTool(null), "Выбор участка, без строительства");
+        _selectButton.Margin = new Thickness(0, 9, 0, 7);
         tools.Children.Add(_selectButton);
         var toolGrid = new UniformGrid { Columns = 2, Rows = 3 };
         AddTool(toolGrid, TileKind.Home, "Дом");
@@ -279,20 +293,44 @@ public sealed class MainWindow : Window
         AddTool(toolGrid, TileKind.Plaza, "Площадь");
         AddTool(toolGrid, TileKind.Grass, "Газон");
         tools.Children.Add(toolGrid);
-        var instructions = Label("Выбери тип, затем участок на карте.", 12, Muted);
+        var instructions = Label("Выбери тип, затем участок на карте.", 11, Muted);
         instructions.TextWrapping = TextWrapping.Wrap;
         instructions.Margin = new Thickness(0, 6, 0, 0);
         tools.Children.Add(instructions);
-        content.Children.Add(Card(tools, new Thickness(12, 0, 0, 10)));
-
-        var inspector = new StackPanel();
+        content.Children.Add(tools);
+        content.Children.Add(Rule());
+        var inspector = new StackPanel { Margin = new Thickness(12, 12, 12, 12) };
         inspector.Children.Add(Label("УЧАСТОК", 11, Muted, FontWeights.SemiBold));
+        var specimen = new Grid { Margin = new Thickness(0, 7, 0, 0) };
+        specimen.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        specimen.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        _selectionImage = new Image { Stretch = Stretch.Uniform, HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Stretch, IsHitTestVisible = false };
+        _selectionPreview = new Border
+        {
+            Width = 91, Height = 108, Background = Ink("#EAE6D8"), BorderBrush = Line,
+            BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(2), Padding = new Thickness(5),
+            Margin = new Thickness(0, 0, 9, 0), Child = _selectionImage,
+            ClipToBounds = true, Visibility = Visibility.Collapsed
+        };
+        AutomationProperties.SetName(_selectionPreview, "Предпросмотр выбранного участка");
+        specimen.Children.Add(_selectionPreview);
+        var description = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         _selectionTitle = Label("Не выбран", 17, MainInk, FontWeights.SemiBold);
-        _selectionTitle.Margin = new Thickness(0, 8, 0, 2);
-        inspector.Children.Add(_selectionTitle);
-        _selectionDetail = Label("Нажми на участок", 12, Muted);
+        _selectionTitle.TextWrapping = TextWrapping.Wrap;
+        _selectionTitle.Margin = new Thickness(0, 1, 0, 3);
+        description.Children.Add(_selectionTitle);
+        _selectionDetail = Label("Нажми на участок", 11, Muted);
         _selectionDetail.TextWrapping = TextWrapping.Wrap;
-        inspector.Children.Add(_selectionDetail);
+        description.Children.Add(_selectionDetail);
+        _styleName = Label("", 11, MainInk, FontWeights.Medium);
+        _styleName.TextWrapping = TextWrapping.Wrap;
+        _styleName.Margin = new Thickness(0, 7, 0, 0);
+        _styleName.Visibility = Visibility.Collapsed;
+        description.Children.Add(_styleName);
+        Grid.SetColumn(description, 1);
+        specimen.Children.Add(description);
+        inspector.Children.Add(specimen);
         _upgradeButton = ActionButton("Улучшить здание", Upgrade, "Увеличить уровень здания (до 4)");
         _upgradeButton.Margin = new Thickness(0, 11, 0, 0);
         inspector.Children.Add(_upgradeButton);
@@ -319,13 +357,13 @@ public sealed class MainWindow : Window
         Grid.SetColumn(_variantNext, 2);
         variants.Children.Add(_variantNext);
         inspector.Children.Add(variants);
-        content.Children.Add(Card(inspector, new Thickness(12, 0, 0, 0)));
+        content.Children.Add(inspector);
 
         var scroll = new ScrollViewer
         {
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            Content = content, PanningMode = PanningMode.VerticalOnly
+            Content = new Border { Background = Surface, BorderBrush = Line, BorderThickness = new Thickness(1), Child = content }, PanningMode = PanningMode.VerticalOnly
         };
         return scroll;
     }
@@ -434,11 +472,48 @@ public sealed class MainWindow : Window
     {
         var button = ActionButton(label, () => ChooseTool(kind), $"Построить: {label.ToLowerInvariant()}");
         button.Margin = new Thickness(2);
-        button.Padding = new Thickness(7, 6, 7, 6);
+        button.Padding = new Thickness(5, 5, 5, 5);
+        var glyph = ToolGlyph(kind.ToString().ToLowerInvariant(), Ink("#6B8066"));
+        var stack = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
+        stack.Children.Add(new Border
+        {
+            Width = 32, Height = 28, Background = Ink("#E5E7D7"), CornerRadius = new CornerRadius(2),
+            Child = new Viewbox { Width = 25, Height = 24, Child = glyph }
+        });
+        var caption = new TextBlock { Text = label, FontSize = 11, FontWeight = FontWeights.SemiBold,
+            HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 4, 0, 0) };
+        stack.Children.Add(caption);
+        button.Content = stack;
+        AutomationProperties.SetName(button, label);
         _tools.Add(kind, button);
         panel.Children.Add(button);
     }
 
+    private static Border Rule() => new()
+    {
+        Height = 1, Background = Line, Margin = new Thickness(12, 2, 12, 2)
+    };
+
+    private static System.Windows.Shapes.Path ToolGlyph(string name, Brush stroke)
+    {
+        string shape = name switch
+        {
+            "city" => "M2,21 L2,11 9,6 15,10 15,21 M9,6 L9,21 M15,21 L15,4 22,1 29,5 29,21 M22,1 L22,21 M0,21 L31,21 M4,12 L7,10 M4,16 L7,14 M11,12 L13,13 M11,16 L13,17 M17,7 L20,6 M17,11 L20,10 M17,15 L20,14 M24,7 L27,8 M24,11 L27,12 M24,15 L27,16",
+            "home" => "M3,12 L15,3 27,12 M6,10 L6,24 24,24 24,10 M12,24 L12,16 18,16 18,24 M9,13 L12,13 M18,13 L21,13",
+            "shop" => "M4,9 L26,9 24,4 6,4 Z M4,9 L4,12 8,14 13,12 17,14 22,12 26,14 26,9 M6,14 L6,24 24,24 24,14 M10,16 L15,16 15,21 10,21 Z M19,24 L19,16 22,16",
+            "office" => "M5,24 L5,4 19,4 19,24 M19,12 L25,12 25,24 M2,24 L28,24 M9,8 L15,8 M9,12 L15,12 M9,16 L15,16 M9,20 L15,20 M22,16 L23,16 M22,20 L23,20",
+            "park" => "M10,23 L10,15 M3,13 Q-1,8 6,6 Q7,0 13,4 Q20,4 17,11 Q14,16 10,15 Q4,17 3,13 M19,24 L19,20 27,20 27,24 M18,18 L28,18 M2,24 L29,24",
+            "plaza" => "M2,21 L15,15 28,21 15,27 Z M8,21 L15,18 22,21 15,24 Z M15,20 L15,6 M15,9 Q10,6 7,12 M15,9 Q20,6 23,12",
+            _ => "M2,20 L15,13 28,20 15,27 Z M7,20 L7,15 M7,18 L4,14 M7,17 L11,13 M17,22 L17,17 M17,20 L14,16 M17,19 L21,15 M24,20 L24,15"
+        };
+        return new System.Windows.Shapes.Path
+        {
+            Data = Geometry.Parse(shape), Stroke = stroke, StrokeThickness = 1.65,
+            StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
+            StrokeLineJoin = PenLineJoin.Round, Stretch = Stretch.Uniform,
+            Width = 30, Height = 28
+        };
+    }
     private void ChooseTool(TileKind? kind)
     {
         _view.BuildMode = kind;
@@ -594,6 +669,10 @@ public sealed class MainWindow : Window
             _upgradeButton.IsEnabled = false;
             _variantPrevious.IsEnabled = _variantNext.IsEnabled = false;
             _variantLabel.Text = "Вариант —";
+            _selectionPreview.Visibility = Visibility.Collapsed;
+            _selectionImage.Source = null;
+            _thumbnailKey = null;
+            _styleName.Visibility = Visibility.Collapsed;
             return;
         }
         var tile = _world.GetTile(x, y);
@@ -605,8 +684,45 @@ public sealed class MainWindow : Window
         bool canCycle = _world.CanCycleVariant(x, y);
         _variantPrevious.IsEnabled = _variantNext.IsEnabled = canCycle;
         _variantLabel.Text = canCycle ? $"Вариант {tile.Variant + 1}/8" : "Вариант —";
+        string style = VariantName(tile.Kind, tile.Variant);
+        _styleName.Text = style;
+        _styleName.Visibility = style.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        UpdateSelectionThumbnail(x, y);
     }
 
+    private void UpdateSelectionThumbnail(int x, int y)
+    {
+        double hour = double.IsFinite(_sim.Hour) ? ((_sim.Hour % 24 + 24) % 24) : 12;
+        // Match CityArt's own quantized daylight; redraw only for actual light/model changes.
+        int light = (int)Math.Round((1 + Math.Cos((hour - 12) * Math.PI / 12)) * 12);
+        var key = (x, y, _world.Revision, light);
+        if (_thumbnailKey == key && _selectionImage.Source != null) return;
+        var drawing = new DrawingGroup();
+        using (var dc = drawing.Open())
+        {
+            var camera = new IsoCamera(64 - (x - y) * 32, 148 - (x + y) * 16, 1);
+            CityArt.DrawGround(dc, _world, camera, x, y, hour);
+            CityArt.DrawObjects(dc, _world, camera, x, y, hour, false);
+        }
+        drawing.Freeze();
+        var image = new DrawingImage(drawing);
+        image.Freeze();
+        _selectionImage.Source = image;
+        _selectionPreview.Visibility = Visibility.Visible;
+        _thumbnailKey = key;
+    }
+
+    private static string VariantName(TileKind kind, int variant)
+    {
+        int i = Math.Clamp(variant, 0, 7);
+        return kind switch
+        {
+            TileKind.Home => HomeNames[i],
+            TileKind.Shop => ShopNames[i],
+            TileKind.Office => OfficeNames[i],
+            _ => ""
+        };
+    }
     private void ExportWallpaper()
     {
         if (_preview || !IsLoaded || !_exportButton.IsEnabled) return;
@@ -719,8 +835,8 @@ public sealed class MainWindow : Window
     private static Border Card(UIElement content, Thickness margin) => new()
     {
         Background = Surface, BorderBrush = Line, BorderThickness = new Thickness(1),
-        CornerRadius = new CornerRadius(11), Margin = margin,
-        Padding = new Thickness(13), Child = content
+        CornerRadius = new CornerRadius(2), Margin = margin,
+        Padding = new Thickness(9, 7, 9, 7), Child = content
     };
 
     private static TextBlock Label(string text, double size, Brush brush, FontWeight? weight = null)
@@ -734,6 +850,8 @@ public sealed class MainWindow : Window
     {
         var bg = active ? AccentDark : SurfaceSoft;
         var fg = active ? Accent : MainInk;
+        var stroke = active ? AccentDark : Line;
+        if (!ReferenceEquals(button.BorderBrush, stroke)) button.BorderBrush = stroke;
         if (!ReferenceEquals(button.Background, bg)) button.Background = bg;
         if (!ReferenceEquals(button.Foreground, fg)) button.Foreground = fg;
     }
@@ -745,7 +863,7 @@ public sealed class MainWindow : Window
         style.Setters.Add(new Setter(Control.ForegroundProperty, MainInk));
         style.Setters.Add(new Setter(Control.BorderBrushProperty, Line));
         style.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(1)));
-        style.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(11, 7, 11, 7)));
+        style.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(10, 6, 10, 6)));
         style.Setters.Add(new Setter(Control.FontSizeProperty, 12.0));
         style.Setters.Add(new Setter(Control.FontWeightProperty, FontWeights.SemiBold));
         style.Setters.Add(new Setter(FrameworkElement.MinHeightProperty, 32.0));
@@ -756,7 +874,7 @@ public sealed class MainWindow : Window
         border.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(Control.BackgroundProperty));
         border.SetValue(Border.BorderBrushProperty, new TemplateBindingExtension(Control.BorderBrushProperty));
         border.SetValue(Border.BorderThicknessProperty, new TemplateBindingExtension(Control.BorderThicknessProperty));
-        border.SetValue(Border.CornerRadiusProperty, new CornerRadius(8));
+        border.SetValue(Border.CornerRadiusProperty, new CornerRadius(3));
         border.SetValue(Border.PaddingProperty, new TemplateBindingExtension(Control.PaddingProperty));
 
         var presenter = new FrameworkElementFactory(typeof(ContentPresenter));
@@ -767,7 +885,7 @@ public sealed class MainWindow : Window
         border.AppendChild(presenter);
         template.VisualTree = border;
         var hover = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
-        hover.Setters.Add(new Setter(Border.BorderBrushProperty, Accent, "Frame"));
+        hover.Setters.Add(new Setter(Border.BorderBrushProperty, AccentDark, "Frame"));
         template.Triggers.Add(hover);
         var pressed = new Trigger { Property = ButtonBase.IsPressedProperty, Value = true };
         pressed.Setters.Add(new Setter(UIElement.OpacityProperty, 0.73, "Frame"));
@@ -786,3 +904,4 @@ public sealed class MainWindow : Window
         return brush;
     }
 }
+
